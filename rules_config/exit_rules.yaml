@@ -1,0 +1,127 @@
+# Tier 1 pure exit logic, one set per group and side. Every indicator in a group
+# inherits its group's exit_rules (merged by rules_config/loader.py), so no
+# cross-group input is ever used in Tier 1.
+#
+# Keys:
+#   trail:    ratcheted ATR trail. be_after_atr = move stop to break-even at +N ATR.
+#             mult = trail distance in ATR. tight_mult = distance while tighten flag is on.
+#   partial:  {flags: [...]} books partial_pct once per trade at t+1 open.
+#   tighten:  {flags: [...]} switches trail to tight_mult while true.
+#   exit:     {flags: [...]} full exit at t+1 open. Flags are OR'd.
+# A flag is {metric, op, value}. Metrics that are not computed are skipped and
+# reported as unresolved by indicators/exits.py.
+partial_pct: 0.5
+groups:
+  Trend:
+    bullish:
+      trail: {be_after_atr: 1.0, mult: 1.5}
+      exit:
+        flags:
+          - {metric: ST_DIR, op: "<=", value: 0.0}
+          - {metric: DI_DIFF, op: "<=", value: 0.0}
+          - {metric: EMA9_21_SPREAD_PCT, op: "<", value: 0.0}
+          - {metric: CLOSE_MINUS_EMA20, op: "<", value: 0.0}
+          - {metric: CLOSE_MINUS_EMA50, op: "<", value: 0.0}
+    bearish:
+      trail: {be_after_atr: 1.0, mult: 1.5}
+      exit:
+        flags:
+          - {metric: DI_DIFF, op: ">=", value: 0.0}
+          - {metric: ST_DIR, op: ">=", value: 0.0}
+          - {metric: EMA9_21_SPREAD_PCT, op: ">", value: 0.0}
+          - {metric: CLOSE_MINUS_EMA20, op: ">", value: 0.0}
+          - {metric: CLOSE_MINUS_EMA50, op: ">", value: 0.0}
+  Momentum:
+    bullish:
+      trail: {be_after_atr: 1.0, mult: 1.5}
+      partial:
+        flags:
+          - {metric: RSI, op: ">", value: 80.0}
+          - {metric: STOCH_RSI_HOOK_DOWN_FROM_80, op: "==", value: 1.0}
+          - {metric: ROC, op: ">", value: 1.35}
+      exit:
+        flags:
+          - {metric: ROC, op: "<=", value: 0.0}
+          - {metric: RSI, op: "<=", value: 50.0}
+          - {metric: MACD_HIST_SHRINK_2, op: "==", value: 1.0}
+          - {metric: ELDER_STATE, op: "<=", value: -1.0}
+    bearish:
+      trail: {be_after_atr: 1.0, mult: 1.5}
+      partial:
+        flags:
+          - {metric: RSI, op: "<", value: 20.0}
+          - {metric: STOCH_RSI_HOOK_UP_FROM_20, op: "==", value: 1.0}
+          - {metric: ROC, op: "<", value: -1.35}
+      exit:
+        flags:
+          - {metric: ROC, op: ">=", value: 0.0}
+          - {metric: RSI, op: ">=", value: 50.0}
+          - {metric: MACD_HIST_RISE_2, op: "==", value: 1.0}
+          - {metric: ELDER_STATE, op: ">=", value: 1.0}
+  Volatility:
+    bullish:
+      trail: {be_after_atr: 1.0, mult: 1.5, tight_mult: 0.6}
+      tighten:
+        flags:
+          - {metric: BW_BLOWOFF, op: "==", value: 1.0}
+          - {metric: STRADDLE_INTRADAY_PCT, op: ">", value: 15.0}
+      exit:
+        flags:
+          - {metric: BANDWIDTH_MINUS_SMA10, op: "<", value: 0.0}
+          - {metric: CLOSE_MINUS_MB, op: "<=", value: 0.0}
+    bearish:
+      trail: {be_after_atr: 1.0, mult: 1.5, tight_mult: 0.6}
+      tighten:
+        flags:
+          - {metric: BW_BLOWOFF, op: "==", value: 1.0}
+          - {metric: VIX_CHG_FROM_OPEN_PCT, op: ">", value: 8.0}
+      exit:
+        flags:
+          - {metric: BANDWIDTH_MINUS_SMA10, op: "<", value: 0.0}
+          - {metric: CLOSE_MINUS_MB, op: ">=", value: 0.0}
+  Volume & Order Flow:
+    bullish:
+      trail: {be_after_atr: 1.0, mult: 1.5}
+      exit:
+        flags:
+          - {metric: CLOSE_MINUS_VWAP, op: "<", value: 0.0}
+          - {metric: CMF, op: "<=", value: 0.0}
+          - {metric: CUM_DELTA_3BAR_NEG, op: "==", value: 1.0}
+          - {metric: OI_DROP_STALL, op: "==", value: 1.0}
+    bearish:
+      trail: {be_after_atr: 1.0, mult: 1.5}
+      exit:
+        flags:
+          - {metric: CLOSE_MINUS_VWAP, op: ">", value: 0.0}
+          - {metric: CMF, op: ">=", value: 0.0}
+          - {metric: CUM_DELTA_3BAR_POS, op: "==", value: 1.0}
+          - {metric: OI_RISE_STALL, op: "==", value: 1.0}
+  Market Structure & Price Action:
+    bullish:
+      trail: {be_after_atr: 1.0, mult: 1.5, fractal_buffer_atr: 0.2}
+      partial:
+        flags:
+          - {metric: CLOSE_GE_CAM_H5, op: "==", value: 1.0}
+          - {metric: CLOSE_GE_PDH, op: "==", value: 1.0}
+          - {metric: CLOSE_GE_PWH, op: "==", value: 1.0}
+          - {metric: CLOSE_GE_VAH, op: "==", value: 1.0}
+      exit:
+        flags:
+          - {metric: CLOSE_MINUS_CAM_H3, op: "<=", value: 0.0}
+          - {metric: CLOSE_MINUS_CPR_PIVOT, op: "<", value: 0.0}
+          - {metric: CLOSE_MINUS_ORH, op: "<", value: 0.0}
+          - {metric: CLOSE_MINUS_IBH, op: "<", value: 0.0}
+    bearish:
+      trail: {be_after_atr: 1.0, mult: 1.5, fractal_buffer_atr: 0.2}
+      partial:
+        flags:
+          - {metric: CLOSE_LE_CAM_L5, op: "==", value: 1.0}
+          - {metric: CLOSE_LE_PDL, op: "==", value: 1.0}
+          - {metric: CLOSE_LE_PWL, op: "==", value: 1.0}
+          - {metric: CLOSE_LE_VAL, op: "==", value: 1.0}
+      exit:
+        flags:
+          - {metric: CLOSE_MINUS_CAM_L3, op: ">=", value: 0.0}
+          - {metric: CLOSE_MINUS_CPR_PIVOT, op: ">", value: 0.0}
+          - {metric: CLOSE_MINUS_ORL, op: ">", value: 0.0}
+          - {metric: CLOSE_MINUS_IBL, op: ">", value: 0.0}

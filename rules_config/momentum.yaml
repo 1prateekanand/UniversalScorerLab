@@ -1,0 +1,87 @@
+# Group B: Momentum (5 indicators). Proposed rules for review.
+group: Momentum
+max_points: 100
+indicators:
+  RSI:
+    bullish:
+      rules:
+        - {id: level, type: tier, metric: RSI, pts: 35, tiers: [{min: 60, pts: 35}, {min: 50, pts: 22}, {min: 40, pts: 8}]}
+        - {id: turn_up_from_oversold, type: fresh_cross, metric: RSI, level: 30.0, direction: up, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: RSI, level: 50.0, after_cross_bars: 8, must_advance: true, pts: 20}
+        - {id: slope, type: monotonic, metric: RSI, bars: 3, pts: 15}
+      vetoes: [{metric: RSI, op: ">", value: 80.0, name: overbought_ceiling}]
+      exit: {metric: RSI, op: "<", value: 50.0}
+    bearish:
+      rules:
+        - {id: level, type: tier, metric: RSI, pts: 35, tiers: [{max: 40, pts: 35}, {max: 50, pts: 22}, {max: 60, pts: 8}]}
+        - {id: turn_down_from_overbought, type: fresh_cross, metric: RSI, level: 70.0, direction: down, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: RSI, level: 50.0, after_cross_bars: 8, must_advance: true, pts: 20}
+        - {id: slope, type: monotonic, metric: RSI, bars: 3, pts: 15}
+      vetoes: [{metric: RSI, op: "<", value: 20.0, name: oversold_floor}]
+      exit: {metric: RSI, op: ">", value: 50.0}
+  MACD:
+    bullish:
+      rules:
+        - {id: hist_level, type: tier, metric: MACD_HIST, pts: 30, tiers: [{min: 0.5, pts: 30}, {min: 0.1, pts: 18}, {min: 0.0, pts: 6}]}
+        - {id: signal_cross, type: fresh_cross, metric: MACD_HIST, level: 0.0, direction: up, within: 4, pts: 30}
+        - {id: histogram_expanding, type: monotonic, metric: MACD_HIST, bars: 3, pts: 25}
+        - {id: holding, type: holding_credit, metric: MACD_HIST, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 15}
+      vetoes: []
+      exit: {metric: MACD_HIST, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: hist_level, type: tier, metric: MACD_HIST, pts: 30, tiers: [{max: -0.5, pts: 30}, {max: -0.1, pts: 18}, {max: 0.0, pts: 6}]}
+        - {id: signal_cross, type: fresh_cross, metric: MACD_HIST, level: 0.0, direction: down, within: 4, pts: 30}
+        - {id: histogram_expanding, type: monotonic, metric: MACD_HIST, bars: 3, pts: 25}
+        - {id: holding, type: holding_credit, metric: MACD_HIST, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 15}
+      vetoes: []
+      exit: {metric: MACD_HIST, op: ">=", value: 0.0}
+  ROC:
+    bullish:
+      rules:
+        - {id: level, type: tier, metric: ROC, pts: 40, tiers: [{min: 0.5, pts: 40}, {min: 0.2, pts: 25}, {min: 0.0, pts: 8}]}
+        - {id: zero_cross, type: fresh_cross, metric: ROC, level: 0.0, direction: up, within: 4, pts: 25}
+        - {id: holding, type: holding_credit, metric: ROC, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 15}
+        - {id: slope, type: monotonic, metric: ROC, bars: 3, pts: 20}
+      vetoes: [{metric: ROC, op: ">", value: 1.35, name: climax_roc}, {metric: ROC, op: "<=", value: 0.2, name: min_strength}]
+      exit: {metric: ROC, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: level, type: tier, metric: ROC, pts: 40, tiers: [{max: -0.5, pts: 40}, {max: -0.2, pts: 25}, {max: 0.0, pts: 8}]}
+        - {id: zero_cross, type: fresh_cross, metric: ROC, level: 0.0, direction: down, within: 4, pts: 25}
+        - {id: holding, type: holding_credit, metric: ROC, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 15}
+        - {id: slope, type: monotonic, metric: ROC, bars: 3, pts: 20}
+      vetoes: [{metric: ROC, op: "<", value: -1.35, name: climax_roc}, {metric: ROC, op: ">=", value: -0.2, name: min_strength}]
+      exit: {metric: ROC, op: ">=", value: 0.0}
+  Elder Impulse System:
+    bullish:
+      rules:
+        - {id: green_bar, type: tier, metric: ELDER_STATE, pts: 40, tiers: [{min: 1, pts: 40}]}
+        - {id: turn_green, type: fresh_cross, metric: ELDER_STATE, level: 0.5, direction: up, within: 4, pts: 30}
+        - {id: green_run, type: holding_credit, metric: ELDER_STATE, level: 0.5, after_cross_bars: 8, must_advance: false, pts: 30}
+      vetoes: []
+      exit: {metric: ELDER_STATE, op: "<", value: 1.0}
+    bearish:
+      rules:
+        - {id: red_bar, type: tier, metric: ELDER_STATE, pts: 40, tiers: [{max: -1, pts: 40}]}
+        - {id: turn_red, type: fresh_cross, metric: ELDER_STATE, level: -0.5, direction: down, within: 4, pts: 30}
+        - {id: red_run, type: holding_credit, metric: ELDER_STATE, level: -0.5, after_cross_bars: 8, must_advance: false, pts: 30}
+      vetoes: []
+      exit: {metric: ELDER_STATE, op: ">", value: -1.0}
+  Stochastic RSI:
+    bullish:
+      rules:
+        - {id: oversold_turn, type: fresh_cross, metric: STOCH_RSI_K, level: 20.0, direction: up, within: 4, pts: 40}
+        - {id: level, type: tier, metric: STOCH_RSI_K, pts: 25, tiers: [{min: 50, pts: 25}, {min: 30, pts: 12}]}
+        - {id: holding, type: holding_credit, metric: STOCH_RSI_K, level: 20.0, after_cross_bars: 8, must_advance: true, pts: 20}
+        - {id: slope, type: monotonic, metric: STOCH_RSI_K, bars: 2, pts: 15}
+      vetoes: [{metric: STOCH_RSI_K, op: ">", value: 95.0, name: saturation}]
+      exit: {metric: STOCH_RSI_K, op: "<", value: 20.0}
+    bearish:
+      rules:
+        - {id: overbought_turn, type: fresh_cross, metric: STOCH_RSI_K, level: 80.0, direction: down, within: 4, pts: 40}
+        - {id: level, type: tier, metric: STOCH_RSI_K, pts: 25, tiers: [{max: 50, pts: 25}, {max: 70, pts: 12}]}
+        - {id: holding, type: holding_credit, metric: STOCH_RSI_K, level: 80.0, after_cross_bars: 8, must_advance: true, pts: 20}
+        - {id: slope, type: monotonic, metric: STOCH_RSI_K, bars: 2, pts: 15}
+      vetoes: [{metric: STOCH_RSI_K, op: "<", value: 5.0, name: saturation}]
+      exit: {metric: STOCH_RSI_K, op: ">", value: 80.0}

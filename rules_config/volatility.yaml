@@ -1,0 +1,125 @@
+# Group C: Volatility (7 indicators). Volatility is non-directional, so every block
+# carries a 0-point Direction Gate. If the gate fails, the whole score is zeroed.
+# Proposed rules for review.
+group: Volatility
+max_points: 100
+indicators:
+  ATR Percentage:
+    bullish:
+      gate: {metric: CLOSE_MINUS_MB, op: ">", value: 0.0}
+      rules:
+        - {id: expansion_level, type: tier, metric: ATR_PCT, pts: 40, tiers: [{min: 0.8, pts: 40}, {min: 0.5, pts: 25}, {min: 0.2, pts: 8}]}
+        - {id: expansion_trigger, type: fresh_cross, metric: ATR_PCT, level: 0.5, direction: up, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: ATR_PCT, level: 0.5, after_cross_bars: 8, must_advance: true, pts: 30}
+      vetoes: [{metric: ATR_PCT, op: ">", value: 2.0, name: blow_off_volatility}]
+      exit: {metric: CLOSE, op: "<=", value: MB}
+    bearish:
+      gate: {metric: CLOSE_MINUS_MB, op: "<", value: 0.0}
+      rules:
+        - {id: expansion_level, type: tier, metric: ATR_PCT, pts: 40, tiers: [{min: 0.8, pts: 40}, {min: 0.5, pts: 25}, {min: 0.2, pts: 8}]}
+        - {id: expansion_trigger, type: fresh_cross, metric: ATR_PCT, level: 0.5, direction: up, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: ATR_PCT, level: 0.5, after_cross_bars: 8, must_advance: true, pts: 30}
+      vetoes: [{metric: ATR_PCT, op: ">", value: 2.0, name: blow_off_volatility}]
+      exit: {metric: CLOSE, op: ">=", value: MB}
+  Bollinger Bandwidth:
+    bullish:
+      gate: {metric: CLOSE_MINUS_MB, op: ">", value: 0.0}
+      rules:
+        - {id: squeeze_state, type: tier, metric: BW_PERCENTILE_20, pts: 35, tiers: [{max: 0.10, pts: 35}, {max: 0.25, pts: 18}]}
+        - {id: squeeze_release, type: fresh_cross, metric: BW_MINUS_SMA10, level: 0.0, direction: up, within: 4, pts: 35}
+        - {id: bw_rising, type: monotonic, metric: BANDWIDTH, bars: 3, pts: 30}
+      vetoes: [{metric: BANDWIDTH, op: ">", value: 1.25, name: blow_off_bw, rel_to: BW_HIGH_20}]
+      exit: {metric: CLOSE, op: "<=", value: MB}
+    bearish:
+      gate: {metric: CLOSE_MINUS_MB, op: "<", value: 0.0}
+      rules:
+        - {id: squeeze_state, type: tier, metric: BW_PERCENTILE_20, pts: 35, tiers: [{max: 0.10, pts: 35}, {max: 0.25, pts: 18}]}
+        - {id: squeeze_release, type: fresh_cross, metric: BW_MINUS_SMA10, level: 0.0, direction: up, within: 4, pts: 35}
+        - {id: bw_rising, type: monotonic, metric: BANDWIDTH, bars: 3, pts: 30}
+      vetoes: [{metric: BANDWIDTH, op: ">", value: 1.25, name: blow_off_bw, rel_to: BW_HIGH_20}]
+      exit: {metric: CLOSE, op: ">=", value: MB}
+  Choppiness Index:
+    bullish:
+      gate: {metric: CLOSE_MINUS_MB, op: ">", value: 0.0}
+      rules:
+        - {id: trend_regime, type: tier, metric: CHOP, pts: 40, tiers: [{max: 38.2, pts: 40}, {max: 50, pts: 15}]}
+        - {id: chop_breaks_down, type: fresh_cross, metric: CHOP, level: 61.8, direction: down, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: CHOP, level: 61.8, after_cross_bars: 8, must_advance: false, pts: 30}
+      vetoes: []
+      exit: {metric: CHOP, op: ">=", value: 61.8}
+    bearish:
+      gate: {metric: CLOSE_MINUS_MB, op: "<", value: 0.0}
+      rules:
+        - {id: trend_regime, type: tier, metric: CHOP, pts: 40, tiers: [{max: 38.2, pts: 40}, {max: 50, pts: 15}]}
+        - {id: chop_breaks_down, type: fresh_cross, metric: CHOP, level: 61.8, direction: down, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: CHOP, level: 61.8, after_cross_bars: 8, must_advance: false, pts: 30}
+      vetoes: []
+      exit: {metric: CHOP, op: ">=", value: 61.8}
+  Kaufman Efficiency Ratio (KER):
+    bullish:
+      gate: {metric: CLOSE_MINUS_MB, op: ">", value: 0.0}
+      rules:
+        - {id: efficiency, type: tier, metric: KER, pts: 40, tiers: [{min: 0.5, pts: 40}, {min: 0.3, pts: 22}, {min: 0.15, pts: 8}]}
+        - {id: er_trigger, type: fresh_cross, metric: KER, level: 0.3, direction: up, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: KER, level: 0.3, after_cross_bars: 8, must_advance: true, pts: 30}
+      vetoes: []
+      exit: {metric: KER, op: "<", value: 0.15}
+    bearish:
+      gate: {metric: CLOSE_MINUS_MB, op: "<", value: 0.0}
+      rules:
+        - {id: efficiency, type: tier, metric: KER, pts: 40, tiers: [{min: 0.5, pts: 40}, {min: 0.3, pts: 22}, {min: 0.15, pts: 8}]}
+        - {id: er_trigger, type: fresh_cross, metric: KER, level: 0.3, direction: up, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: KER, level: 0.3, after_cross_bars: 8, must_advance: true, pts: 30}
+      vetoes: []
+      exit: {metric: KER, op: "<", value: 0.15}
+  Keltner Channels & TTM Squeeze:
+    bullish:
+      gate: {metric: CLOSE_MINUS_MB, op: ">", value: 0.0}
+      rules:
+        - {id: squeeze_on_then_off, type: fresh_cross, metric: SQUEEZE_RELEASE_SCORE, level: 0.5, direction: up, within: 4, pts: 40}
+        - {id: momentum_side, type: tier, metric: TTM_MOM, pts: 35, tiers: [{min: 0.5, pts: 35}, {min: 0.0, pts: 12}]}
+        - {id: holding, type: holding_credit, metric: TTM_MOM, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 25}
+      vetoes: []
+      exit: {metric: TTM_MOM, op: "<=", value: 0.0}
+    bearish:
+      gate: {metric: CLOSE_MINUS_MB, op: "<", value: 0.0}
+      rules:
+        - {id: squeeze_on_then_off, type: fresh_cross, metric: SQUEEZE_RELEASE_SCORE, level: 0.5, direction: up, within: 4, pts: 40}
+        - {id: momentum_side, type: tier, metric: TTM_MOM, pts: 35, tiers: [{max: -0.5, pts: 35}, {max: 0.0, pts: 12}]}
+        - {id: holding, type: holding_credit, metric: TTM_MOM, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 25}
+      vetoes: []
+      exit: {metric: TTM_MOM, op: ">=", value: 0.0}
+  India VIX:
+    bullish:
+      gate: {metric: CLOSE_MINUS_MB, op: ">", value: 0.0}
+      rules:
+        - {id: vix_low, type: tier, metric: VIX, pts: 35, tiers: [{max: 13, pts: 35}, {max: 15, pts: 20}, {max: 17, pts: 8}]}
+        - {id: vix_falling_cross, type: fresh_cross, metric: VIX_PCT_CHG_5, level: 0.0, direction: down, within: 4, pts: 35}
+        - {id: vix_falling, type: monotonic, metric: VIX, bars: 3, pts: 30}
+      vetoes: [{metric: VIX, op: ">", value: 25.0, name: panic_vix}]
+      exit: {metric: VIX_PCT_CHG_5, op: ">", value: 10.0}
+    bearish:
+      gate: {metric: CLOSE_MINUS_MB, op: "<", value: 0.0}
+      rules:
+        - {id: vix_high, type: tier, metric: VIX, pts: 35, tiers: [{min: 17, pts: 35}, {min: 15, pts: 20}, {min: 13, pts: 8}]}
+        - {id: vix_rising_cross, type: fresh_cross, metric: VIX_PCT_CHG_5, level: 0.0, direction: up, within: 4, pts: 35}
+        - {id: vix_rising, type: monotonic, metric: VIX, bars: 3, pts: 30}
+      vetoes: []
+      exit: {metric: VIX_PCT_CHG_5, op: "<", value: -10.0}
+  ATM Straddle Premium:
+    bullish:
+      gate: {metric: CLOSE_MINUS_MB, op: ">", value: 0.0}
+      rules:
+        - {id: premium_contracting, type: fresh_cross, metric: STRADDLE_CHG_5, level: 0.0, direction: down, within: 4, pts: 40}
+        - {id: contraction_level, type: tier, metric: STRADDLE_PCT_CHG_5, pts: 35, tiers: [{max: -5.0, pts: 35}, {max: -2.0, pts: 18}]}
+        - {id: holding, type: holding_credit, metric: STRADDLE_CHG_5, level: 0.0, after_cross_bars: 8, must_advance: false, pts: 25}
+      vetoes: []
+      exit: {metric: STRADDLE_CHG_5, op: ">", value: 0.0}
+    bearish:
+      gate: {metric: CLOSE_MINUS_MB, op: "<", value: 0.0}
+      rules:
+        - {id: premium_expanding, type: fresh_cross, metric: STRADDLE_CHG_5, level: 0.0, direction: up, within: 4, pts: 40}
+        - {id: expansion_level, type: tier, metric: STRADDLE_PCT_CHG_5, pts: 35, tiers: [{min: 5.0, pts: 35}, {min: 2.0, pts: 18}]}
+        - {id: holding, type: holding_credit, metric: STRADDLE_CHG_5, level: 0.0, after_cross_bars: 8, must_advance: false, pts: 25}
+      vetoes: []
+      exit: {metric: STRADDLE_CHG_5, op: "<", value: 0.0}

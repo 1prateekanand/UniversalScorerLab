@@ -1,0 +1,351 @@
+"""Event backtester with the Two-Tier exit architecture.
+
+Timing (zero look-ahead):
+- Signals and exit flags are read from CLOSED bar t and executed at bar t+1 open.
+- Stops and trails are intrabar stop-market orders. A stop set from bar t data is
+  active from bar t+1 onward.
+- Trail/ATR levels use ATR(14) from closed bar t only.
+
+Tier 1 (isolated indicator): initial ATR stop + group's own exit spec (break-even,
+ratchet trail, group partial/tighten/exit flags) + 15:15 square-off.
+Tier 2 (5-group ensemble): adds partial booking, runner trail at 0.75 ATR,
+fractal trail (tighter of Chandelier and fractal), 6-bar stagnation stop, and
+structural exits. Ensemble flags are supplied as x_full / x_partial columns.
+"""
+from __future__ import annotations
+from dataclasses import dataclass, field
+from datetime import time
+import math
+import polars as pl
+
+
+@dataclass
+class BacktestConfig:
+    initial_balance: float = 10_000.0
+    lot_size: int = 75
+    slippage_pts: float = 0.5
+    cost_per_trade: float = 60.0          # per full round trip; charged pro-rata per leg
+    square_off: time = time(15, 15)
+    no_entry_from: time = time(14, 45)
+    cooldown_bars: int = 2
+    mode: str = "tier1"                   # "tier1" | "tier2"
+    be_after_atr: float = 1.0
+    trail_mult: float = 1.5
+    tight_mult: float = 0.6
+    runner_mult: float = 0.75             # tier2, after partial
+    partial_pct: float = 0.5
+    sizing: str = "risk_pct"              # "risk_pct" (default) | "fixed_lot"
+    risk_per_trade_pct: float = 0.02      # risk_pct: qty = equity * pct / ATR(14)
+    lots: int = 1                         # fixed_lot: lots per trade
+    stagnation_bars: int = 6              # tier2 only
+    stagnation_mfe_atr: float = 0.5       # tier2 only
+    max_hold_bars: int | None = None      # off by default (spec: Tier 1 has no fixed-bar exit)
+    bar_minutes: int = 15
+    mfe_window_minutes: int = 60
+    fractal_buffer_atr: float = 0.2
+
+    @classmethod
+    def from_exit_spec(cls, spec: dict, mode: str = "tier1", **kw) -> "BacktestConfig":
+        trail = spec.get("trail", {})
+        return cls(
+            mode=mode,
+            be_after_atr=trail.get("be_after_atr", 1.0),
+            trail_mult=trail.get("mult", 1.5),
+            tight_mult=trail.get("tight_mult", 0.6),
+            partial_pct=spec.get("partial_pct", 0.5),
+            fractal_buffer_atr=trail.get("fractal_buffer_atr", 0.2),
+            **kw,
+        )
+
+
+@dataclass
+class _Pos:
+    i: int
+    side: str
+    ts: object
+    entry: float
+    atr: float
+    stop: float
+    stop_kind: str = "initial"            # initial | breakeven | trail | fractal
+    remaining: float = 1.0
+    partial_done: bool = False
+    armed: bool = False
+    hi: float = 0.0
+    lo: float = 0.0
+    mfe: float = 0.0
+    mfe60: float = 0.0
+    atr_now: float = 0.0
+    initial_stop: float = 0.0
+    qty: int = 0                          # units for this trade (fixed for its life)
+    ratchet_armed: bool = False           # stop moved in the trade's favour (BE, trail, fractal, fallback)
+    tight_fallback: bool = False          # 1-lot partial fallback: 0.5 ATR trail for full position
+    events: list = field(default_factory=list)
+    legs: list = field(default_factory=list)
+
+
+@dataclass
+class Trade:
+    side: str
+    entry_ts: object
+    entry: float
+    exit_reason: str
+    realized_pts: float
+    pnl: float
+    mfe_pts: float
+    mfe60_pts: float
+    saved_pts: float
+    events: list
+    legs: list
+
+
+@dataclass
+class Result:
+    trades: list[Trade] = field(default_factory=list)
+    equity: list[float] = field(default_factory=list)
+    final_balance: float = 0.0
+
+
+def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConfig,
+                 veto_col: str | None = None) -> Result:
+    """df: closed-bar frame with ts, open, high, low, close, atr14 and optional
+    x_full, x_partial, x_tighten (bool) and fractal_stop (price) columns."""
+    n = df.height
+    sign = 1 if side == "bullish" else -1
+    slip = cfg.slippage_pts
+
+    def col(name, default):
+        return df[name].to_list() if name in df.columns else [default] * n
+
+    ts = df["ts"].to_list()
+    o, h, l, c = (df[k].to_list() for k in ("open", "high", "low", "close"))
+    atr = col("atr14", None)
+    sig = [bool(x) for x in col(signal_col, False)]
+    veto = [bool(x) for x in (df[veto_col].fill_null(False).to_list() if veto_col else [False] * n)]
+    xf = [bool(x) for x in col("x_full", False)]
+    xp = [bool(x) for x in col("x_partial", False)]
+    xt = [bool(x) for x in col("x_tighten", False)]
+    fs = col("fractal_stop", None)
+    times = [t.time() for t in ts]
+    sq = [t >= cfg.square_off for t in times]
+    late = [t >= cfg.no_entry_from for t in times]
+    win = max(1, cfg.mfe_window_minutes // cfg.bar_minutes)
+    tier2 = cfg.mode == "tier2"
+
+    bal = cfg.initial_balance
+    res = Result()
+    trades = res.trades
+    pos: _Pos | None = None
+    cool = -1  # entry on signal bar t allowed only when t > cool
+
+    def leg(p: _Pos, price: float, when, reason: str, frac: float) -> None:
+        nonlocal bal
+        pts = (price - p.entry) * sign
+        pnl = pts * p.qty * frac - cfg.cost_per_trade * frac
+        bal += pnl
+        p.legs.append({"ts": when, "reason": reason, "price": price, "frac": frac, "pts": pts, "pnl": pnl})
+        p.remaining -= frac
+        if p.remaining <= 1e-9:
+            trades.append(_finalize(p, cfg))
+
+    def stop_check(p: _Pos, k: int) -> bool:
+        gap = (o[k] <= p.stop) if sign == 1 else (o[k] >= p.stop)
+        touch = (l[k] <= p.stop) if sign == 1 else (h[k] >= p.stop)
+        if not (gap or touch):
+            return False
+        fill = (o[k] if gap else p.stop) - sign * slip  # adverse slippage
+        reason = "initial_stop" if p.stop_kind == "initial" else "trailing_stop"
+        leg(p, fill, ts[k], reason, p.remaining)
+        return True
+
+    def update(p: _Pos, k: int) -> None:
+        fav = (h[k] - p.entry) if sign == 1 else (p.entry - l[k])
+        p.mfe = max(p.mfe, fav)
+        if k - p.i < win:
+            p.mfe60 = max(p.mfe60, fav)
+        p.hi = max(p.hi, h[k])
+        p.lo = min(p.lo, l[k])
+        if (l[k] <= p.initial_stop) if sign == 1 else (h[k] >= p.initial_stop):
+            p.breached = True
+        if not p.armed and p.mfe >= cfg.be_after_atr * p.atr:
+            p.armed = True
+        # break-even: move stop to entry once armed (ratchets toward profit only)
+        if p.armed:
+            be_new = max(p.stop, p.entry) if sign == 1 else min(p.stop, p.entry)
+            if be_new != p.stop:
+                p.stop, p.stop_kind, p.ratchet_armed = be_new, "breakeven", True
+        # ATR trail from closed bar t's ATR (already known at bar k)
+        a_t = p.atr_now
+        if p.armed:
+            if p.tight_fallback:
+                mult = 0.5
+            elif xt_now[0]:
+                mult = cfg.tight_mult
+            elif tier2 and p.partial_done:
+                mult = cfg.runner_mult
+            else:
+                mult = cfg.trail_mult
+            trail = (p.hi - mult * a_t) if sign == 1 else (p.lo + mult * a_t)
+            new = max(p.stop, trail) if sign == 1 else min(p.stop, trail)
+            if new != p.stop:
+                p.stop, p.stop_kind, p.ratchet_armed = new, "trail", True
+        # fractal trail from confirmed swing on bar t (buffer 0.2 ATR)
+        f = fs_now[0]
+        if p.armed and f is not None and not (isinstance(f, float) and math.isnan(f)):
+            lvl = f - sign * cfg.fractal_buffer_atr * a_t
+            new = max(p.stop, lvl) if sign == 1 else min(p.stop, lvl)
+            if new != p.stop:
+                p.stop, p.stop_kind, p.ratchet_armed = new, "fractal", True
+
+    # per-bar scratch values for the bar being processed (set before update)
+    xt_now = [False]
+    fs_now = [None]
+
+    for k in range(1, n):
+        t = k - 1
+        a_t = atr[t]
+        closed = False
+        if pos is not None:
+            pos.atr_now = a_t if a_t is not None else pos.atr
+        if pos is not None and sq[k]:
+            leg(pos, o[k] - sign * slip, ts[k], "square_off", pos.remaining)
+            pos, closed = None, True
+        elif pos is not None:
+            if stop_check(pos, k):
+                pos, closed = None, True
+                cool = k + cfg.cooldown_bars
+            elif pos.i < k:
+                reason = None
+                stagnant = tier2 and (k - pos.i) >= cfg.stagnation_bars and pos.mfe < cfg.stagnation_mfe_atr * pos.atr
+                if xf[t]:
+                    reason = "structural"
+                elif stagnant:
+                    reason = "stagnation"
+                elif cfg.max_hold_bars and (k - pos.i) >= cfg.max_hold_bars:
+                    reason = "max_hold"
+                if reason:
+                    leg(pos, o[k] - sign * slip, ts[k], reason, pos.remaining)
+                    pos, closed = None, True
+                elif xp[t] and not pos.partial_done and cfg.partial_pct > 0:
+                    pos.partial_done = True
+                    if pos.qty < 2:
+                        # 1-lot guard: cannot split. Move to break-even and tighten the trail to
+                        # 0.5 ATR for the full position. Logged as an event, no partial leg.
+                        pos.tight_fallback = True
+                        pos.ratchet_armed = True
+                        pos.events.append(("Climax/Target Tightened Trail (1-Lot)", ts[k]))
+                    else:
+                        leg(pos, o[k] - sign * slip, ts[k], "climax_partial",
+                            pos.remaining * cfg.partial_pct)
+                    be_new = max(pos.stop, pos.entry) if sign == 1 else min(pos.stop, pos.entry)
+                    if be_new != pos.stop:
+                        pos.stop, pos.stop_kind, pos.ratchet_armed = be_new, "breakeven", True
+            if pos is not None:
+                xt_now[0], fs_now[0] = xt[t], fs[t]
+                update(pos, k)
+        # new entry: signal on closed bar t, filled at open k, never on an exit bar
+        if pos is None and not closed and sig[t] and not veto[t] and not sq[k] and not late[k] \
+                and t > cool and a_t is not None and not math.isnan(a_t) and bal > 0:
+            if cfg.sizing == "fixed_lot":
+                qty = cfg.lot_size * cfg.lots
+            else:  # risk_pct: equity * risk / (1.0 * ATR), sized at bar t+1 from bar t data
+                qty = math.floor(bal * cfg.risk_per_trade_pct / a_t) if a_t > 0 else 0
+            entry = o[k] + sign * slip
+            pos = _Pos(i=k, side=side, ts=ts[k], entry=entry, atr=a_t,
+                       stop=entry - sign * a_t, hi=entry, lo=entry,
+                       initial_stop=entry - sign * a_t, qty=qty)
+            if qty < 1:
+                pos = None  # too small to trade at this equity: skip the signal
+            else:
+                pos.atr_now = a_t
+                if stop_check(pos, k):
+                    pos = None
+                    cool = k + cfg.cooldown_bars
+                else:
+                    xt_now[0], fs_now[0] = xt[t], None
+                    update(pos, k)
+        res.equity.append(bal)
+
+    if pos is not None:  # end of data: flatten
+        leg(pos, c[-1], ts[-1], "end_of_data", pos.remaining)
+    res.final_balance = bal
+    return res
+
+
+def _finalize(p: _Pos, cfg: BacktestConfig) -> Trade:
+    realized = sum(x["pts"] * x["frac"] for x in p.legs)
+    pnl = sum(x["pnl"] for x in p.legs)
+    final = p.legs[-1]["reason"]
+    # Counterfactual stop savings: a ratcheted trade that exits better than the initial stop
+    # (-1 entry ATR) saved the difference. saved = max(0, realized - (-1.0 * entry ATR)).
+    exit_px = p.legs[-1]["price"]
+    beyond_initial = (exit_px > p.initial_stop) if p.side == "bullish" else (exit_px < p.initial_stop)
+    saved = max(0.0, realized + p.atr) if (p.ratchet_armed and beyond_initial) else 0.0
+    return Trade(side=p.side, entry_ts=p.ts, entry=p.entry, exit_reason=final,
+                 realized_pts=realized, pnl=pnl, mfe_pts=p.mfe, mfe60_pts=p.mfe60,
+                 saved_pts=saved, events=list(p.events), legs=p.legs)
+
+
+EXIT_LABELS = {
+    "initial_stop": "Initial Stop", "trailing_stop": "Trailing Stop",
+    "climax_partial": "Climax/Target Partial", "structural": "Structural Flip",
+    "stagnation": "Stagnation", "max_hold": "Max Hold", "square_off": "15:15 Square-Off",
+    "end_of_data": "End of Data",
+    "climax_tightened_1lot": "Climax/Target Tightened Trail (1-Lot)",
+}
+
+
+def summarize(res: Result, cfg: BacktestConfig) -> dict:
+    trades = res.trades
+    pnls = [t.pnl for t in trades]
+    wins = [p for p in pnls if p > 0]
+    gross_win = sum(wins)
+    gross_loss = -sum(p for p in pnls if p <= 0)
+    eq = res.equity or [cfg.initial_balance]
+    peak, max_dd = eq[0], 0.0
+    for v in eq:
+        peak = max(peak, v)
+        if peak:
+            max_dd = max(max_dd, (peak - v) / peak * 100)
+    legs = [x for t in trades for x in t.legs]
+    counts: dict[str, int] = {}
+    for x in legs:
+        counts[x["reason"]] = counts.get(x["reason"], 0) + 1
+    total_legs = len(legs) or 1
+    breakdown = " | ".join(
+        f"{EXIT_LABELS[r]}: {counts[r] / total_legs * 100:.1f}%" for r in EXIT_LABELS if r in counts
+    )
+    n = len(trades)
+    if n > 1:
+        mu = sum(pnls) / n
+        sd = (sum((p - mu) ** 2 for p in pnls) / (n - 1)) ** 0.5
+        sharpe = round(mu / sd * (n ** 0.5), 3) if sd > 0 else 0.0
+    else:
+        sharpe = 0.0
+    fallback_events = sum(len(t.events) for t in trades)
+    avg_realized = sum(t.realized_pts for t in trades) / n if n else 0.0
+    avg_mfe60 = sum(t.mfe60_pts for t in trades) / n if n else 0.0
+    cum, peak_pts, max_dd_pts = 0.0, 0.0, 0.0
+    for t in trades:
+        cum += t.realized_pts
+        peak_pts = max(peak_pts, cum)
+        max_dd_pts = max(max_dd_pts, peak_pts - cum)
+    return {
+        "Sizing": cfg.sizing,
+        "Initial Balance (₹)": cfg.initial_balance,
+        "Cumulative Net Points": round(cum, 2),
+        "Max Drawdown (Pts)": round(max_dd_pts, 2),
+        "Initial Balance (₹10,000)": cfg.initial_balance,
+        "Final Balance (₹)": round(res.final_balance, 2),
+        "Net Return (%)": round((res.final_balance / cfg.initial_balance - 1) * 100, 2),
+        "Win Rate (%)": round(len(wins) / len(pnls) * 100, 2) if pnls else 0.0,
+        "Profit Factor": round(gross_win / gross_loss, 3) if gross_loss else (float("inf") if gross_win else 0.0),
+        "Expectancy (Pts/Trade)": round(avg_realized, 2),
+        "Avg MFE (+60m Pts)": round(avg_mfe60, 2),
+        "MFE Capture Ratio (%)": round(avg_realized / avg_mfe60 * 100, 2) if avg_mfe60 > 0 else 0.0,
+        "Saved Drawdown (Pts)": round(sum(t.saved_pts for t in trades), 2),
+        "Sharpe": sharpe,
+        "1-Lot Tighten Events": fallback_events,
+        "Exit Breakdown (%)": breakdown,
+        "Max DD (%)": round(max_dd, 2),
+        "Trade Count": n,
+    }

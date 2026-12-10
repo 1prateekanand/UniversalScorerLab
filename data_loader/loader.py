@@ -1,0 +1,114 @@
+"""Load the three mandatory feeds and enforce the timing rules."""
+from __future__ import annotations
+from dataclasses import dataclass
+from datetime import time
+import polars as pl
+
+SESSION_START = time(9, 15)
+NO_ENTRY_FROM = time(14, 45)
+SQUARE_OFF = time(15, 15)
+
+
+@dataclass
+class Feeds:
+    adjusted: pl.DataFrame   # ADJUSTED_FUTURES: ts, open, high, low, close, volume, oi
+    raw: pl.DataFrame        # RAW_PRICE: ts, open, high, low, close
+    options: pl.DataFrame    # OPTIONS_DERIVATIVES: ts, vix, atm_straddle, pcr, max_pain, basis, adr
+
+
+def load_bars(path: str) -> pl.DataFrame:
+    """Read a parquet/csv file and parse the timestamp column."""
+    df = pl.read_parquet(path) if path.endswith(".parquet") else pl.read_csv(path, try_parse_dates=True)
+    df.columns = [c.lower() for c in df.columns]
+    return df.with_columns(pl.col("ts").cast(pl.Datetime)).sort("ts")
+
+
+def resample_15m(bars_1m: pl.DataFrame) -> pl.DataFrame:
+    """Resample 1-minute bars to closed 15-minute bars anchored on 09:15."""
+    return (
+        bars_1m.group_by_dynamic("ts", every="15m", offset="0m", closed="left", label="left")
+        .agg(
+            pl.col("open").first(), pl.col("high").max(), pl.col("low").min(),
+            pl.col("close").last(), pl.col("volume").sum(),
+        )
+        .filter(pl.col("ts").dt.time().is_between(SESSION_START, time(15, 29)))
+    )
+
+
+def shift_htf(df: pl.DataFrame, cols: list[str]) -> pl.DataFrame:
+    """Higher-timeframe values are read from the previous completed bar only."""
+    return df.with_columns([pl.col(c).shift(1).alias(f"{c}_htf") for c in cols])
+
+
+def adjust_for_rollover(bars: pl.DataFrame, rollover_ts: list, gaps: list[float]) -> pl.DataFrame:
+    """Difference-adjust a continuous futures series.
+
+    At each rollover, the basis gap (new contract open minus old contract close)
+    is subtracted from every prior bar so the series has no artificial jump.
+    """
+    out = bars
+    for ts, gap in zip(rollover_ts, gaps):
+        mask = pl.col("ts") < ts
+        out = out.with_columns([
+            pl.when(mask).then(pl.col(c) - gap).otherwise(pl.col(c)).alias(c)
+            for c in ["open", "high", "low", "close"]
+        ])
+    return out
+
+
+def session_flags(df: pl.DataFrame) -> pl.DataFrame:
+    """Add session-level flags: entry-allowed, square-off, reference-only bar."""
+    t = pl.col("ts").dt.time()
+    return df.with_columns([
+        pl.col("ts").dt.date().alias("session"),
+        (t == SESSION_START).alias("is_reference_bar"),
+        (t < NO_ENTRY_FROM).alias("entry_allowed_time"),
+        (t >= SQUARE_OFF).alias("square_off_bar"),
+    ])
+
+
+def mark_no_trade_sessions(df: pl.DataFrame, daily: pl.DataFrame) -> pl.DataFrame:
+    """Sessions whose prior-day range H-L is zero are marked NO_TRADE."""
+    zero = daily.with_columns(
+        (pl.col("high") - pl.col("low") == 0).shift(1).alias("no_trade")
+    ).select(pl.col("date").alias("session"), "no_trade")
+    return df.join(zero, on="session", how="left").with_columns(pl.col("no_trade").fill_null(False))
+
+
+SESSION_COLS = ["session", "is_reference_bar", "entry_allowed_time", "square_off_bar"]
+
+
+def resample_frame(df: pl.DataFrame, every: str = "15m") -> pl.DataFrame:
+    """Resample the whole aligned frame to closed bars.
+
+    Column roles follow the suffix: *open -> first, *high -> max, *low -> min,
+    *close -> last, *volume -> sum, everything else (options feed) -> last.
+    Session flags are recomputed on the new bars. Overnight/empty windows dropped.
+    """
+    base = df.select([c for c in df.columns if c not in SESSION_COLS])
+    aggs = []
+    for c in base.columns:
+        if c == "ts":
+            continue
+        if c.endswith("open"):
+            e = pl.col(c).first()
+        elif c.endswith("high"):
+            e = pl.col(c).max()
+        elif c.endswith("low"):
+            e = pl.col(c).min()
+        elif c.endswith("close"):
+            e = pl.col(c).last()
+        elif c.endswith("volume"):
+            # sum only when the window has real volume; all-null windows stay null
+            e = pl.when(pl.col(c).is_not_null().any()).then(pl.col(c).sum()).otherwise(None)
+        else:
+            e = pl.col(c).last()
+        aggs.append(e.alias(c))
+    out = (
+        base.sort("ts")
+        .group_by_dynamic("ts", every=every, closed="left", label="left")
+        .agg(aggs)
+        .filter(pl.col("ts").dt.time().is_between(SESSION_START, time(15, 15)))
+        .drop_nulls(["open"])
+    )
+    return session_flags(out)

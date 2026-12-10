@@ -1,0 +1,191 @@
+# Group A: Trend (12 indicators). Proposed rules derived from the Bullish/Bearish
+# spec roles. Thresholds and weights are proposals for review, not validated values.
+group: Trend
+max_points: 100
+indicators:
+  ADX:
+    bullish:
+      rules:
+        - {id: strength, type: tier, metric: ADX, pts: 40, tiers: [{min: 30, pts: 40}, {min: 25, pts: 28}, {min: 20, pts: 12}]}
+        - {id: di_trigger, type: fresh_cross, metric: DI_DIFF, level: 0.0, direction: up, within: 4, pts: 30}
+        - {id: di_holding, type: holding_credit, metric: DI_DIFF, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 15}
+        - {id: adx_rising, type: monotonic, metric: ADX, bars: 3, pts: 15}
+      vetoes: [{metric: ADX, op: "<=", value: 20.0, name: min_strength}]
+      exit: {metric: DI_DIFF, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: strength, type: tier, metric: ADX, pts: 40, tiers: [{min: 30, pts: 40}, {min: 25, pts: 28}, {min: 20, pts: 12}]}
+        - {id: di_trigger, type: fresh_cross, metric: DI_DIFF, level: 0.0, direction: down, within: 4, pts: 30}
+        - {id: di_holding, type: holding_credit, metric: DI_DIFF, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 15}
+        - {id: adx_rising, type: monotonic, metric: ADX, bars: 3, pts: 15}
+      vetoes: [{metric: ADX, op: "<=", value: 20.0, name: min_strength}]
+      exit: {metric: DI_DIFF, op: ">=", value: 0.0}
+  +DI / -DI:
+    bullish:
+      rules:
+        - {id: level, type: tier, metric: PLUS_DI, pts: 40, tiers: [{min: 30, pts: 40}, {min: 20, pts: 25}, {min: 10, pts: 10}]}
+        - {id: trigger, type: fresh_cross, metric: DI_DIFF, level: 0.0, direction: up, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: DI_DIFF, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 30}
+      vetoes: [{metric: MINUS_DI, op: ">", value: 50.0, name: climax_minus_di}]
+      exit: {metric: DI_DIFF, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: level, type: tier, metric: MINUS_DI, pts: 40, tiers: [{min: 30, pts: 40}, {min: 20, pts: 25}, {min: 10, pts: 10}]}
+        - {id: trigger, type: fresh_cross, metric: DI_DIFF, level: 0.0, direction: down, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: DI_DIFF, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 30}
+      vetoes: [{metric: MINUS_DI, op: ">", value: 50.0, name: climax_minus_di}]
+      exit: {metric: DI_DIFF, op: ">=", value: 0.0}
+  ADX Acceleration:
+    bullish:
+      rules:
+        - {id: accel_level, type: tier, metric: ADX_ACCEL, pts: 45, tiers: [{min: 3.0, pts: 45}, {min: 1.0, pts: 25}, {min: 0.0, pts: 8}]}
+        - {id: trigger, type: fresh_cross, metric: ADX_ACCEL, level: 0.0, direction: up, within: 4, pts: 30}
+        - {id: slope, type: monotonic, metric: ADX_ACCEL, bars: 3, pts: 25}
+      vetoes: [{metric: ADX, op: "<=", value: 20.0, name: min_strength}]
+      exit: {metric: ADX_ACCEL, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: accel_level, type: tier, metric: ADX_ACCEL, pts: 45, tiers: [{max: -3.0, pts: 45}, {max: -1.0, pts: 25}, {max: 0.0, pts: 8}]}
+        - {id: trigger, type: fresh_cross, metric: ADX_ACCEL, level: 0.0, direction: down, within: 4, pts: 30}
+        - {id: slope, type: monotonic, metric: ADX_ACCEL, bars: 3, pts: 25}
+      vetoes: [{metric: ADX, op: "<=", value: 20.0, name: min_strength}]
+      exit: {metric: ADX_ACCEL, op: ">=", value: 0.0}
+  Supertrend:
+    bullish:
+      rules:
+        - {id: flip, type: fresh_cross, metric: ST_DIST_PCT, level: 0.0, direction: up, within: 4, pts: 40}
+        - {id: distance, type: tier, metric: ST_DIST_PCT, pts: 30, tiers: [{min: 0.5, pts: 30}, {min: 0.2, pts: 18}, {min: 0.0, pts: 6}]}
+        - {id: holding, type: holding_credit, metric: ST_DIST_PCT, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 30}
+      vetoes: []
+      exit: {metric: ST_DIR, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: flip, type: fresh_cross, metric: ST_DIST_PCT, level: 0.0, direction: down, within: 4, pts: 40}
+        - {id: distance, type: tier, metric: ST_DIST_PCT, pts: 30, tiers: [{max: -0.5, pts: 30}, {max: -0.2, pts: 18}, {max: 0.0, pts: 6}]}
+        - {id: holding, type: holding_credit, metric: ST_DIST_PCT, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 30}
+      vetoes: []
+      exit: {metric: ST_DIR, op: ">=", value: 0.0}
+  Supertrend Multi-Timeframe Confirmation:
+    bullish:
+      rules:
+        - {id: htf_dir_15m, type: tier, metric: ST_DIR_15M, pts: 35, tiers: [{min: 1, pts: 35}]}
+        - {id: htf_dir_1h, type: tier, metric: ST_DIR_1H, pts: 35, tiers: [{min: 1, pts: 35}]}
+        - {id: aligned_flip, type: fresh_cross, metric: ST_DIR_MTF_SCORE, level: 1.0, direction: up, within: 4, pts: 30}
+      vetoes: []
+      exit: {metric: ST_DIR, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: htf_dir_15m, type: tier, metric: ST_DIR_15M, pts: 35, tiers: [{max: -1, pts: 35}]}
+        - {id: htf_dir_1h, type: tier, metric: ST_DIR_1H, pts: 35, tiers: [{max: -1, pts: 35}]}
+        - {id: aligned_flip, type: fresh_cross, metric: ST_DIR_MTF_SCORE, level: -1.0, direction: down, within: 4, pts: 30}
+      vetoes: []
+      exit: {metric: ST_DIR, op: ">=", value: 0.0}
+  Multi-Timeframe Trend Alignment (15m/1H/1D):
+    bullish:
+      rules:
+        - {id: alignment, type: tier, metric: MTF_TREND_SCORE, pts: 50, tiers: [{min: 3, pts: 50}, {min: 2, pts: 30}, {min: 1, pts: 10}]}
+        - {id: trigger, type: fresh_cross, metric: MTF_TREND_SCORE, level: 1.5, direction: up, within: 4, pts: 30}
+        - {id: slope, type: monotonic, metric: MTF_TREND_SCORE, bars: 2, pts: 20}
+      vetoes: []
+      exit: {metric: MTF_TREND_SCORE, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: alignment, type: tier, metric: MTF_TREND_SCORE, pts: 50, tiers: [{max: -3, pts: 50}, {max: -2, pts: 30}, {max: -1, pts: 10}]}
+        - {id: trigger, type: fresh_cross, metric: MTF_TREND_SCORE, level: -1.5, direction: down, within: 4, pts: 30}
+        - {id: slope, type: monotonic, metric: MTF_TREND_SCORE, bars: 2, pts: 20}
+      vetoes: []
+      exit: {metric: MTF_TREND_SCORE, op: ">=", value: 0.0}
+  EMA 20:
+    bullish:
+      rules:
+        - {id: distance, type: tier, metric: EMA20_DIST_PCT, pts: 35, tiers: [{min: 0.3, pts: 35}, {min: 0.1, pts: 20}, {min: 0.0, pts: 8}]}
+        - {id: reclaim, type: fresh_cross, metric: CLOSE_MINUS_EMA20, level: 0.0, direction: up, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: CLOSE_MINUS_EMA20, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 20}
+        - {id: slope, type: monotonic, metric: EMA20, bars: 3, pts: 15}
+      vetoes: [{metric: EMA20_DIST_PCT, op: ">", value: 1.5, name: overextension}]
+      exit: {metric: CLOSE, op: "<=", value: EMA20}
+    bearish:
+      rules:
+        - {id: distance, type: tier, metric: EMA20_DIST_PCT, pts: 35, tiers: [{max: -0.3, pts: 35}, {max: -0.1, pts: 20}, {max: 0.0, pts: 8}]}
+        - {id: reject, type: fresh_cross, metric: CLOSE_MINUS_EMA20, level: 0.0, direction: down, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: CLOSE_MINUS_EMA20, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 20}
+        - {id: slope, type: monotonic, metric: EMA20, bars: 3, pts: 15}
+      vetoes: [{metric: EMA20_DIST_PCT, op: "<", value: -1.5, name: overextension}]
+      exit: {metric: CLOSE, op: ">=", value: EMA20}
+  EMA 50:
+    bullish:
+      rules:
+        - {id: distance, type: tier, metric: EMA50_DIST_PCT, pts: 35, tiers: [{min: 0.5, pts: 35}, {min: 0.2, pts: 20}, {min: 0.0, pts: 8}]}
+        - {id: reclaim, type: fresh_cross, metric: CLOSE_MINUS_EMA50, level: 0.0, direction: up, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: CLOSE_MINUS_EMA50, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 20}
+        - {id: slope, type: monotonic, metric: EMA50, bars: 3, pts: 15}
+      vetoes: []
+      exit: {metric: CLOSE, op: "<=", value: EMA50}
+    bearish:
+      rules:
+        - {id: distance, type: tier, metric: EMA50_DIST_PCT, pts: 35, tiers: [{max: -0.5, pts: 35}, {max: -0.2, pts: 20}, {max: 0.0, pts: 8}]}
+        - {id: reject, type: fresh_cross, metric: CLOSE_MINUS_EMA50, level: 0.0, direction: down, within: 4, pts: 30}
+        - {id: holding, type: holding_credit, metric: CLOSE_MINUS_EMA50, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 20}
+        - {id: slope, type: monotonic, metric: EMA50, bars: 3, pts: 15}
+      vetoes: []
+      exit: {metric: CLOSE, op: ">=", value: EMA50}
+  EMA 9/21 Crossover:
+    bullish:
+      rules:
+        - {id: spread, type: tier, metric: EMA9_21_SPREAD_PCT, pts: 30, tiers: [{min: 0.10, pts: 30}, {min: 0.03, pts: 18}, {min: 0.0, pts: 6}]}
+        - {id: golden_cross, type: fresh_cross, metric: EMA9_21_SPREAD_PCT, level: 0.0, direction: up, within: 4, pts: 40}
+        - {id: holding, type: holding_credit, metric: EMA9_21_SPREAD_PCT, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 30}
+      vetoes: []
+      exit: {metric: EMA9_21_SPREAD_PCT, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: spread, type: tier, metric: EMA9_21_SPREAD_PCT, pts: 30, tiers: [{max: -0.10, pts: 30}, {max: -0.03, pts: 18}, {max: 0.0, pts: 6}]}
+        - {id: death_cross, type: fresh_cross, metric: EMA9_21_SPREAD_PCT, level: 0.0, direction: down, within: 4, pts: 40}
+        - {id: holding, type: holding_credit, metric: EMA9_21_SPREAD_PCT, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 30}
+      vetoes: []
+      exit: {metric: EMA9_21_SPREAD_PCT, op: ">=", value: 0.0}
+  Linear Regression Slope:
+    bullish:
+      rules:
+        - {id: slope_level, type: tier, metric: LINREG_SLOPE_PCT, pts: 40, tiers: [{min: 0.05, pts: 40}, {min: 0.02, pts: 25}, {min: 0.0, pts: 8}]}
+        - {id: trigger, type: fresh_cross, metric: LINREG_SLOPE_PCT, level: 0.0, direction: up, within: 4, pts: 25}
+        - {id: slope_accel, type: monotonic, metric: LINREG_SLOPE_PCT, bars: 3, pts: 35}
+      vetoes: []
+      exit: {metric: LINREG_SLOPE_PCT, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: slope_level, type: tier, metric: LINREG_SLOPE_PCT, pts: 40, tiers: [{max: -0.05, pts: 40}, {max: -0.02, pts: 25}, {max: 0.0, pts: 8}]}
+        - {id: trigger, type: fresh_cross, metric: LINREG_SLOPE_PCT, level: 0.0, direction: down, within: 4, pts: 25}
+        - {id: slope_accel, type: monotonic, metric: LINREG_SLOPE_PCT, bars: 3, pts: 35}
+      vetoes: []
+      exit: {metric: LINREG_SLOPE_PCT, op: ">=", value: 0.0}
+  Heikin-Ashi:
+    bullish:
+      rules:
+        - {id: candle_color, type: tier, metric: HA_BODY_PCT, pts: 30, tiers: [{min: 0.2, pts: 30}, {min: 0.05, pts: 15}, {min: 0.0, pts: 5}]}
+        - {id: flip_green, type: fresh_cross, metric: HA_BODY_PCT, level: 0.0, direction: up, within: 4, pts: 35}
+        - {id: no_lower_wick, type: tier, metric: HA_LOWER_WICK_PCT, pts: 35, tiers: [{max: 0.05, pts: 35}, {max: 0.15, pts: 15}]}
+      vetoes: []
+      exit: {metric: HA_BODY_PCT, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: candle_color, type: tier, metric: HA_BODY_PCT, pts: 30, tiers: [{max: -0.2, pts: 30}, {max: -0.05, pts: 15}, {max: 0.0, pts: 5}]}
+        - {id: flip_red, type: fresh_cross, metric: HA_BODY_PCT, level: 0.0, direction: down, within: 4, pts: 35}
+        - {id: no_upper_wick, type: tier, metric: HA_UPPER_WICK_PCT, pts: 35, tiers: [{max: 0.05, pts: 35}, {max: 0.15, pts: 15}]}
+      vetoes: []
+      exit: {metric: HA_BODY_PCT, op: ">=", value: 0.0}
+  Chandelier Exit:
+    bullish:
+      rules:
+        - {id: above_long_stop, type: tier, metric: CHAND_LONG_DIST_PCT, pts: 40, tiers: [{min: 0.5, pts: 40}, {min: 0.2, pts: 25}, {min: 0.0, pts: 10}]}
+        - {id: long_stop_trigger, type: fresh_cross, metric: CLOSE_MINUS_CHAND_LONG, level: 0.0, direction: up, within: 4, pts: 30}
+        - {id: trail_rising, type: monotonic, metric: CHAND_LONG, bars: 3, pts: 30}
+      vetoes: []
+      exit: {metric: CLOSE, op: "<=", value: CHAND_LONG}
+    bearish:
+      rules:
+        - {id: below_short_stop, type: tier, metric: CHAND_SHORT_DIST_PCT, pts: 40, tiers: [{max: -0.5, pts: 40}, {max: -0.2, pts: 25}, {max: 0.0, pts: 10}]}
+        - {id: short_stop_trigger, type: fresh_cross, metric: CLOSE_MINUS_CHAND_SHORT, level: 0.0, direction: down, within: 4, pts: 30}
+        - {id: trail_falling, type: monotonic, metric: CHAND_SHORT, bars: 3, pts: 30}
+      vetoes: []
+      exit: {metric: CLOSE, op: ">=", value: CHAND_SHORT}
