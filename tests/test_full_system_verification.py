@@ -55,3 +55,15 @@ def test_D03_cost_scales_with_quantity():
     trade = res.trades[0]
     assert trade.pnl == -165.0
 
+
+def test_D04_floors_atr_caps_quantity_and_halts_at_zero_balance():
+    ts = [datetime(2024, 1, 1, 9, 15) + timedelta(minutes=15 * i) for i in range(4)]
+    bars = [(100, 100, 100, 100)] * 4
+    df = _frame(ts, bars, sig=[True, False, False, False])
+    df = df.with_columns(pl.Series("atr14", [0.01, 0.01, 0.01, 0.01]))
+    cfg = BacktestConfig(initial_balance=100.0, sizing="risk_pct", risk_per_trade_pct=0.02,
+                         min_atr=1.0, max_qty=10, slippage_pts=0)
+    res = run_backtest(df, "sig", "bullish", cfg)
+    assert res.trades[0].qty == 2
+    assert res.final_balance >= 0
+

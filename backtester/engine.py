@@ -101,6 +101,7 @@ class Trade:
     saved_pts: float
     events: list
     legs: list
+    qty: int = 0
     status: str = "closed"
 
 
@@ -307,7 +308,7 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
                 exit_reason="open_at_boundary", realized_pts=0.0, pnl=0.0,
                 mfe_pts=pos.mfe, mfe60_pts=pos.mfe60, saved_pts=0.0,
                 events=list(pos.events), legs=list(pos.legs),
-                status="open_at_boundary",
+                qty=pos.qty, status="open_at_boundary",
             ))
             cfg.shared_position_book.pop(n - 1, None)
         else:
@@ -327,7 +328,7 @@ def _finalize(p: _Pos, cfg: BacktestConfig) -> Trade:
     saved = max(0.0, realized + p.atr) if (p.ratchet_armed and beyond_initial) else 0.0
     return Trade(side=p.side, entry_ts=p.ts, entry=p.entry, exit_reason=final,
                  realized_pts=realized, pnl=pnl, mfe_pts=p.mfe, mfe60_pts=p.mfe60,
-                 saved_pts=saved, events=list(p.events), legs=p.legs)
+                 saved_pts=saved, events=list(p.events), legs=p.legs, qty=p.qty)
 
 
 EXIT_LABELS = {
