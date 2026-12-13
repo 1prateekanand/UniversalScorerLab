@@ -67,3 +67,15 @@ def test_D04_floors_atr_caps_quantity_and_halts_at_zero_balance():
     assert res.trades[0].qty == 2
     assert res.final_balance >= 0
 
+
+def test_D05_long_and_short_use_one_shared_position_book():
+    ts = [datetime(2024, 1, 1, 9, 15) + timedelta(minutes=15 * i) for i in range(6)]
+    bars = [(100, 100, 100, 100)] * 6
+    df = _frame(ts, bars, long=[True, False, False, False, False, False],
+                short=[False, False, True, False, False, False])
+    cfg = BacktestConfig(sizing="fixed_lot", lot_size=1, slippage_pts=0)
+    long_res = run_backtest(df, "long", "bullish", cfg)
+    short_res = run_backtest(df, "short", "bearish", cfg)
+    assert len(long_res.trades) == 1
+    assert len(short_res.trades) == 0
+

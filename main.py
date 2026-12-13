@@ -132,9 +132,10 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
         sample_frames = [("Full", df)]
     for sample_name, sample_df in sample_frames:
         comp_df, info = add_composite(sample_df, winners, rules)
+        tier2_cfg = BacktestConfig(mode="tier2")
         for side, label in (("bullish", "Long"), ("bearish", "Short")):
-            res = tier2_run(comp_df, side, winners, rules)
-            s = summarize(res, BacktestConfig(mode="tier2"))
+            res = tier2_run(comp_df, side, winners, rules, tier2_cfg)
+            s = summarize(res, tier2_cfg)
             active = winners.bullish if side == "bullish" else winners.bearish
             summary_rows.append({
                 "Sample": sample_name,
