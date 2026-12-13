@@ -59,6 +59,8 @@ def strict_check(df: pl.DataFrame, rules: dict) -> dict[str, list[str]]:
 
 def score_coverage(df: pl.DataFrame, block: dict) -> float:
     """Lowest non-null share (0-100) among the scoring metrics of one side block."""
+    if df.height == 0:
+        return 0.0
     cols = {r[k] for r in block.get("rules", []) for k in ("metric",) if isinstance(r.get(k), str)}
     shares = [100.0 * (1 - df[c].null_count() / df.height) for c in cols if c in df.columns]
     return round(min(shares), 2) if shares else 0.0
@@ -92,6 +94,9 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
         split_ts = datetime.strptime(split_date.strip(), "%Y-%m-%d")
 
     tier1_df = df.filter(pl.col("ts") < split_ts) if split_active else df
+    if tier1_df.height == 0:
+        print(f"WARNING: IS split is empty for split date {split_date}; skipping Tier 1.")
+        tier1_df = tier1_df
     master_rows, all_episodes = [], []
     for name, meta in rules.items():
         for side, up in (("bullish", True), ("bearish", False)):

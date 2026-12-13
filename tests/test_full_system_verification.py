@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 import polars as pl
 
 from backtester.engine import BacktestConfig, run_backtest
+from main import score_coverage
 
 
 def _frame(ts, bars, **extra):
@@ -78,4 +79,10 @@ def test_D05_long_and_short_use_one_shared_position_book():
     short_res = run_backtest(df, "short", "bearish", cfg)
     assert len(long_res.trades) == 1
     assert len(short_res.trades) == 0
+
+
+def test_D06_empty_coverage_is_zero():
+    df = pl.DataFrame({"ts": [], "CLOSE": []})
+    block = {"rules": [{"metric": "CLOSE"}]}
+    assert score_coverage(df, block) == 0.0
 

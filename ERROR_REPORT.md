@@ -4,4 +4,5 @@
 | D02 | High | Engine relied on 15:15 instead of calendar session boundaries. | Fixed | 6bd39d5 |
 | D03 | High | Trading costs were flat instead of quantity-scaled. | Fixed | 84171a7 |
 | D04 | High | Near-zero ATR could create oversized positions and balance could go negative unchecked. | Fixed | 4703915 |
-| D05 | High | Tier 2 long and short runs had independent position state. | Fixed | Pending |
+| D05 | High | Tier 2 long and short runs had independent position state. | Fixed | 7ba51a8 |
+| D06 | Medium | Empty coverage slices divided by zero or crashed sampling. | Fixed | Pending |
