@@ -7,6 +7,7 @@ from main import score_coverage
 from rules_config.loader import load_all
 from indicators.primitives import atr
 from data_loader.loader import resample_15m
+from indicators.scorer import score_side
 
 
 def _frame(ts, bars, **extra):
@@ -172,4 +173,17 @@ def test_D12_master_and_tier1_rows_include_sample(tmp_path):
                           "Side": "Bullish", "Threshold Bucket": ">70", "Net Return (%)": 1.0}], tmp_path)
     out = pl.read_csv(path)
     assert "Sample" in out.columns
+
+
+def test_D13_holding_credit_never_crosses_session_boundary():
+    df = pl.DataFrame({
+        "session": ["2024-01-01", "2024-01-01", "2024-01-02"],
+        "CLOSE": [99.0, 101.0, 102.0],
+    })
+    block = {"rules": [{"id": "holding", "type": "holding_credit", "metric": "CLOSE",
+                        "level": 100.0, "after_cross_bars": 8,
+                        "must_advance": True, "pts": 100}]}
+    _, score, _, _ = score_side(block, True, "D13")
+    values = df.with_columns(score)["D13"].to_list()
+    assert values[-1] == 0.0
 

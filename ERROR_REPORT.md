@@ -11,4 +11,5 @@
 | D09 | Medium | YAML loader accepted invalid sums, missing fields, and unresolved metrics. | Fixed | 3975761 |
 | D10 | Medium | Group C contained KER, a trend metric. | Fixed | 59ebc4f |
 | D11 | Medium | Group E contained options-derived and LINREG trend metrics. | Fixed | 10ff99a |
-| D12 | Medium | Master/Tier 1 evaluation rows lacked a sample identifier. | Fixed | Pending |
+| D12 | Medium | Master/Tier 1 evaluation rows lacked a sample identifier. | Fixed | 5600569 |
+| D13 | Medium | Holding Credit could carry breakout state across session dates. | Fixed | Pending |

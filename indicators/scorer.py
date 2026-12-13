@@ -55,9 +55,13 @@ def _rule_points(rule: dict, direction_up: bool) -> pl.Expr:
         return pl.when(hit == 1).then(pts).otherwise(0.0)
     if kind == "holding_credit":
         cross = _cross(m, level, direction_up).cast(pl.Int8)
-        recent = cross.shift(1).rolling_max(int(rule.get("after_cross_bars", 8)))  # excludes t
+        n = int(rule.get("after_cross_bars", 8))
+        recent = pl.lit(False)
+        for i in range(1, n + 1):
+            same_session = pl.col("session").eq(pl.col("session").shift(i)).fill_null(False)
+            recent = recent | (cross.shift(i).fill_null(0).eq(1) & same_session)
         advancing = (m > m.shift(1)) if direction_up else (m < m.shift(1))
-        ok = (recent == 1) & advancing if rule.get("must_advance", True) else (recent == 1)
+        ok = recent & advancing if rule.get("must_advance", True) else recent
         return pl.when(ok).then(pts).otherwise(0.0)
     if kind == "monotonic":
         b = int(rule.get("bars", 3))
@@ -87,6 +91,9 @@ def _flag(cond: dict) -> pl.Expr:
 
 
 def score_side(block: dict, direction_up: bool, name: str) -> tuple[list[pl.Expr], pl.Expr, pl.Expr, pl.Expr]:
+    """Stateless scoring; structural exit resets remain enforced by the backtester.
+    Holding/fresh-cross windows are masked to the current trading session.
+    """
     rules = block["rules"]
     total_pts = sum(r["pts"] for r in rules)
     if total_pts != 100:
