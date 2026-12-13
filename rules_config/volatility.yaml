@@ -55,23 +55,23 @@ indicators:
         - {id: holding, type: holding_credit, metric: CHOP, level: 61.8, after_cross_bars: 8, must_advance: false, pts: 30}
       vetoes: []
       exit: {metric: CHOP, op: ">=", value: 61.8}
-  Kaufman Efficiency Ratio (KER):
+  Bollinger Bandwidth (Pure Volatility):
     bullish:
       gate: {metric: CLOSE_MINUS_MB, op: ">", value: 0.0}
       rules:
-        - {id: efficiency, type: tier, metric: KER, pts: 40, tiers: [{min: 0.5, pts: 40}, {min: 0.3, pts: 22}, {min: 0.15, pts: 8}]}
-        - {id: er_trigger, type: fresh_cross, metric: KER, level: 0.3, direction: up, within: 4, pts: 30}
-        - {id: holding, type: holding_credit, metric: KER, level: 0.3, after_cross_bars: 8, must_advance: true, pts: 30}
+        - {id: bandwidth_tier, type: tier, metric: BANDWIDTH, pts: 40, tiers: [{min: 4.0, pts: 40}, {min: 2.0, pts: 22}, {min: 1.0, pts: 8}]}
+        - {id: bandwidth_trigger, type: fresh_cross, metric: BANDWIDTH, level: 2.0, direction: up, within: 4, pts: 30}
+        - {id: bandwidth_holding, type: holding_credit, metric: BANDWIDTH, level: 2.0, after_cross_bars: 8, must_advance: true, pts: 30}
       vetoes: []
-      exit: {metric: KER, op: "<", value: 0.15}
+      exit: {metric: BANDWIDTH, op: "<", value: 1.0}
     bearish:
       gate: {metric: CLOSE_MINUS_MB, op: "<", value: 0.0}
       rules:
-        - {id: efficiency, type: tier, metric: KER, pts: 40, tiers: [{min: 0.5, pts: 40}, {min: 0.3, pts: 22}, {min: 0.15, pts: 8}]}
-        - {id: er_trigger, type: fresh_cross, metric: KER, level: 0.3, direction: up, within: 4, pts: 30}
-        - {id: holding, type: holding_credit, metric: KER, level: 0.3, after_cross_bars: 8, must_advance: true, pts: 30}
+        - {id: bandwidth_tier, type: tier, metric: BANDWIDTH, pts: 40, tiers: [{min: 4.0, pts: 40}, {min: 2.0, pts: 22}, {min: 1.0, pts: 8}]}
+        - {id: bandwidth_trigger, type: fresh_cross, metric: BANDWIDTH, level: 2.0, direction: down, within: 4, pts: 30}
+        - {id: bandwidth_holding, type: holding_credit, metric: BANDWIDTH, level: 2.0, after_cross_bars: 8, must_advance: true, pts: 30}
       vetoes: []
-      exit: {metric: KER, op: "<", value: 0.15}
+      exit: {metric: BANDWIDTH, op: "<", value: 1.0}
   Keltner Channels & TTM Squeeze:
     bullish:
       gate: {metric: CLOSE_MINUS_MB, op: ">", value: 0.0}

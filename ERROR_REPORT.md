@@ -8,4 +8,5 @@
 | D06 | Medium | Empty coverage slices divided by zero or crashed sampling. | Fixed | 8fc623e |
 | D07 | Low | Primitive and SuperTrend outputs became valid before warm-up/seed completion. | Fixed | 5484d4a |
 | D08 | Low | Resampling had no minute-count completeness gate. | Fixed | 34566e7 |
-| D09 | Medium | YAML loader accepted invalid sums, missing fields, and unresolved metrics. | Fixed | Pending |
+| D09 | Medium | YAML loader accepted invalid sums, missing fields, and unresolved metrics. | Fixed | 3975761 |
+| D10 | Medium | Group C contained KER, a trend metric. | Fixed | Pending |

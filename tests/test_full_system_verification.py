@@ -142,3 +142,13 @@ def test_D09_loader_rejects_invalid_indicator():
         except ValueError as exc:
             assert "Bad" in str(exc)
 
+
+def test_D10_volatility_has_no_KER_or_trend_only_metric():
+    rules = load_all()
+    assert "Kaufman Efficiency Ratio (KER)" not in rules
+    for name, meta in rules.items():
+        if meta["group"] == "Volatility":
+            for side in ("bullish", "bearish"):
+                metrics = [r["metric"] for r in meta[side]["rules"]]
+                assert not ({*metrics} & {"KER", "MACD_HIST", "ADX", "ADX_ACCEL", "EMA20", "EMA50"})
+
