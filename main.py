@@ -78,6 +78,9 @@ def write_coverage(report: dict, out: Path) -> None:
 def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
         source: str = "auto", split_date: str = "2023-01-01") -> None:
     out.mkdir(parents=True, exist_ok=True)
+    bar_minutes = int(every.lower().removesuffix("m"))
+    if bar_minutes <= 0:
+        raise ValueError(f"invalid --every interval: {every}")
     base, coverage = build_from_nifty_1min(nifty_zip, every=every, source=source)
     df = compute_all(base)
     write_coverage(coverage, out)
@@ -104,7 +107,8 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
             _, score, veto, _ = score_side(meta[side], up, sc)
             scored = tier1_df.with_columns([score, veto])
             flagged, report = build_tier1_flags(scored, {side: meta[side]["exit_rules"]}, side)
-            cfg = BacktestConfig.from_exit_spec(meta[side]["exit_rules"], mode="tier1")
+            cfg = BacktestConfig.from_exit_spec(meta[side]["exit_rules"], mode="tier1",
+                                                bar_minutes=bar_minutes)
             coverage = score_coverage(tier1_df, meta[side])
             for th in THRESHOLDS:
                 episodes = extract_episodes(flagged, sc, name, side, th, bar_minutes=cfg.bar_minutes)
@@ -137,7 +141,8 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
         sample_frames = [("Full", df)]
     for sample_name, sample_df in sample_frames:
         comp_df, info = add_composite(sample_df, winners, rules)
-        tier2_cfg = BacktestConfig(mode="tier2")
+        tier2_cfg = BacktestConfig(mode="tier2", bar_minutes=bar_minutes,
+                                   stagnation_bars=max(1, 60 // bar_minutes))
         for side, label in (("bullish", "Long"), ("bearish", "Short")):
             res = tier2_run(comp_df, side, winners, rules, tier2_cfg)
             s = summarize(res, tier2_cfg)

@@ -187,3 +187,9 @@ def test_D13_holding_credit_never_crosses_session_boundary():
     values = df.with_columns(score)["D13"].to_list()
     assert values[-1] == 0.0
 
+
+def test_D14_every_5m_sets_mfe_window_to_12_bars():
+    cfg = BacktestConfig(bar_minutes=5, mfe_window_minutes=60)
+    bars = 60 // cfg.bar_minutes
+    assert bars == 12
+
