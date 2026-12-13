@@ -238,3 +238,11 @@ def test_D18_load_extracted_csv_dir_is_referenced_by_csv_fallback():
     text = (root / "data_loader" / "nifty_1min.py").read_text(encoding="utf-8")
     assert "load_extracted_csv_dir" in text
 
+
+def test_D19_summary_schema_flags_unvalidated_defaults(tmp_path):
+    from reporting.writers import write_ensemble
+
+    sp, _ = write_ensemble([{"Validation Status": "unvalidated_defaults"}], [], tmp_path)
+    df = pl.read_csv(sp)
+    assert "Validation Status" in df.columns
+

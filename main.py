@@ -155,6 +155,7 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
                 **{f"Winner {g}": (active.get(g) or "NA") for g in GROUPS},
                 "Active Groups": sum(1 for g in GROUPS if active.get(g)),
                 **s,
+                "Validation Status": "unvalidated_defaults",
             })
             for i, t in enumerate(res.trades, 1):
                 trade_rows.append({

@@ -17,4 +17,5 @@
 | D15 | Low | Outputs used an ambiguous Sharpe label. | Fixed | 6a314f0 |
 | D16 | Low | HF source timestamps had no explicit timezone/session alignment assertion. | Fixed | 6975988 |
 | D17 | Low | IS/OOS boundaries forced open trades into end-of-data exits. | Fixed | 07c1149 |
-| D18 | Low | Extracted-CSV fallback reference required verification. | Fixed | Pending |
+| D18 | Low | Extracted-CSV fallback reference required verification. | Fixed | 449bf17 |
+| D19 | Low | Parameters and defaults had no explicit validation status. | Fixed | Pending |

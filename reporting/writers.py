@@ -58,7 +58,7 @@ ENSEMBLE_SUMMARY_COLUMNS = [
     "Winner Market Structure & Price Action", "Active Groups", "Trade Count", "Final Balance (₹)",
     "Net Return (%)", "Cumulative Net Points", "Max Drawdown (Pts)", "Win Rate (%)", "Profit Factor",
     "Expectancy (Pts/Trade)", "Trade t-stat", "Avg MFE (+60m Pts)", "MFE Capture Ratio (%)", "Saved Drawdown (Pts)",
-    "Max DD (%)", "Exit Breakdown (%)",
+    "Max DD (%)", "Exit Breakdown (%)", "Validation Status",
 ]
 ENSEMBLE_TRADE_COLUMNS = [
     "Sample", "Trade ID", "Side", "Entry Time", "Entry Price", "Exit Reason", "Realized Points",

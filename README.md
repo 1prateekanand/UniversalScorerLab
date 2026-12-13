@@ -94,6 +94,8 @@ Bars: scoring and execution run on 15-minute closed bars (`--every 15m`, the def
 Use `--every 1m` for the old 1-minute behaviour.
 
 ## Assumptions to confirm
+- Parameter sensitivity is not validated by default. Summary headers include `Validation Status: unvalidated_defaults`
+  until thresholds and sizing parameters are sensitivity-tested.
 - Trade sizing: 1 lot of NIFTY futures (`lot_size=75` in `BacktestConfig`). Lot size has changed
   over 2016-2026, so set it per period if you need exact rupee P&L.
 - Costs are a flat ₹60 per round trip (approximation). Replace with the exact STT/exchange/GST
