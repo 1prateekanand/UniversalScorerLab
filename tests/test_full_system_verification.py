@@ -152,3 +152,15 @@ def test_D10_volatility_has_no_KER_or_trend_only_metric():
                 metrics = [r["metric"] for r in meta[side]["rules"]]
                 assert not ({*metrics} & {"KER", "MACD_HIST", "ADX", "ADX_ACCEL", "EMA20", "EMA50"})
 
+
+def test_D11_group_E_has_no_options_or_LINREG_and_keeps_14():
+    rules = load_all()
+    group_e = {name: meta for name, meta in rules.items() if meta["group"] == "Market Structure & Price Action"}
+    assert len(group_e) == 14
+    assert "Linear Regression R²" not in group_e
+    assert "Max Pain" not in group_e
+    for meta in group_e.values():
+        for side in ("bullish", "bearish"):
+            metrics = [r["metric"] for r in meta[side]["rules"]]
+            assert not ({*metrics} & {"LINREG_R2", "LINREG_SLOPE_SIGN", "MAX_PAIN_DIST_PCT", "CLOSE_MINUS_MAX_PAIN"})
+

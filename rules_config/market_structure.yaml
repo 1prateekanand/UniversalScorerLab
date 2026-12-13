@@ -169,6 +169,36 @@ indicators:
         - {id: holding, type: holding_credit, metric: CLOSE_MINUS_FIB_618, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 25}
       vetoes: []
       exit: {metric: CLOSE, op: ">", value: FIB_214}
+  RAW Price Range:
+    bullish:
+      rules:
+        - {id: close_near_range_high, type: tier, metric: CLOSE_RAW, pts: 40, tiers: [{min: 0.0, pts: 40}]}
+        - {id: range_close_fresh, type: fresh_cross, metric: CLOSE_RAW, level: 0.0, direction: up, within: 4, pts: 35}
+        - {id: range_close_hold, type: holding_credit, metric: CLOSE_RAW, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 25}
+      vetoes: []
+      exit: {metric: CLOSE_RAW, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: close_near_range_low, type: tier, metric: CLOSE_RAW, pts: 40, tiers: [{max: 0.0, pts: 40}]}
+        - {id: range_close_fresh, type: fresh_cross, metric: CLOSE_RAW, level: 0.0, direction: down, within: 4, pts: 35}
+        - {id: range_close_hold, type: holding_credit, metric: CLOSE_RAW, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 25}
+      vetoes: []
+      exit: {metric: CLOSE_RAW, op: ">=", value: 0.0}
+  RAW Price Structure:
+    bullish:
+      rules:
+        - {id: raw_high_position, type: tier, metric: CLOSE_MINUS_PDH, pts: 40, tiers: [{min: 0.0, pts: 40}]}
+        - {id: raw_structure_cross, type: fresh_cross, metric: CLOSE_MINUS_PDH, level: 0.0, direction: up, within: 4, pts: 35}
+        - {id: raw_structure_hold, type: holding_credit, metric: CLOSE_MINUS_PDH, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 25}
+      vetoes: []
+      exit: {metric: CLOSE_MINUS_PDH, op: "<=", value: 0.0}
+    bearish:
+      rules:
+        - {id: raw_low_position, type: tier, metric: CLOSE_MINUS_PDL, pts: 40, tiers: [{max: 0.0, pts: 40}]}
+        - {id: raw_structure_cross, type: fresh_cross, metric: CLOSE_MINUS_PDL, level: 0.0, direction: down, within: 4, pts: 35}
+        - {id: raw_structure_hold, type: holding_credit, metric: CLOSE_MINUS_PDL, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 25}
+      vetoes: []
+      exit: {metric: CLOSE_MINUS_PDL, op: ">=", value: 0.0}
   Gap Analysis:
     bullish:
       rules:
@@ -184,33 +214,4 @@ indicators:
         - {id: holding, type: holding_credit, metric: CLOSE_MINUS_GAP_MID, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 30}
       vetoes: []
       exit: {metric: CLOSE, op: ">", value: GAP_MID}
-  Linear Regression R²:
-    bullish:
-      rules:
-        - {id: trend_quality, type: tier, metric: LINREG_R2, pts: 40, tiers: [{min: 0.7, pts: 40}, {min: 0.4, pts: 22}, {min: 0.2, pts: 8}]}
-        - {id: r2_rising, type: fresh_cross, metric: LINREG_R2, level: 0.4, direction: up, within: 4, pts: 30}
-        - {id: slope_up, type: tier, metric: LINREG_SLOPE_SIGN, pts: 30, tiers: [{min: 1, pts: 30}]}
-      vetoes: []
-      exit: {metric: LINREG_SLOPE_SIGN, op: "<=", value: 0.0}
-    bearish:
-      rules:
-        - {id: trend_quality, type: tier, metric: LINREG_R2, pts: 40, tiers: [{min: 0.7, pts: 40}, {min: 0.4, pts: 22}, {min: 0.2, pts: 8}]}
-        - {id: r2_rising, type: fresh_cross, metric: LINREG_R2, level: 0.4, direction: up, within: 4, pts: 30}
-        - {id: slope_down, type: tier, metric: LINREG_SLOPE_SIGN, pts: 30, tiers: [{max: -1, pts: 30}]}
-      vetoes: []
-      exit: {metric: LINREG_SLOPE_SIGN, op: ">=", value: 0.0}
-  Max Pain:
-    bullish:
-      rules:
-        - {id: below_max_pain, type: tier, metric: MAX_PAIN_DIST_PCT, pts: 45, tiers: [{min: 0.5, pts: 45}, {min: 0.2, pts: 25}, {min: 0.0, pts: 10}]}
-        - {id: pull_up_cross, type: fresh_cross, metric: CLOSE_MINUS_MAX_PAIN, level: 0.0, direction: up, within: 4, pts: 30}
-        - {id: holding, type: holding_credit, metric: CLOSE_MINUS_MAX_PAIN, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 25}
-      vetoes: []
-      exit: {metric: CLOSE, op: "<=", value: MAX_PAIN}
-    bearish:
-      rules:
-        - {id: above_max_pain, type: tier, metric: MAX_PAIN_DIST_PCT, pts: 45, tiers: [{max: -0.5, pts: 45}, {max: -0.2, pts: 25}, {max: 0.0, pts: 10}]}
-        - {id: pull_down_cross, type: fresh_cross, metric: CLOSE_MINUS_MAX_PAIN, level: 0.0, direction: down, within: 4, pts: 30}
-        - {id: holding, type: holding_credit, metric: CLOSE_MINUS_MAX_PAIN, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 25}
-      vetoes: []
       exit: {metric: CLOSE, op: ">=", value: MAX_PAIN}
