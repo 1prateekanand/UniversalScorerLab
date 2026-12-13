@@ -108,7 +108,8 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
             scored = tier1_df.with_columns([score, veto])
             flagged, report = build_tier1_flags(scored, {side: meta[side]["exit_rules"]}, side)
             cfg = BacktestConfig.from_exit_spec(meta[side]["exit_rules"], mode="tier1",
-                                                bar_minutes=bar_minutes)
+                                                bar_minutes=bar_minutes,
+                                                stop_at_boundary=split_active)
             coverage = score_coverage(tier1_df, meta[side])
             for th in THRESHOLDS:
                 episodes = extract_episodes(flagged, sc, name, side, th, bar_minutes=cfg.bar_minutes)
@@ -142,7 +143,8 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
     for sample_name, sample_df in sample_frames:
         comp_df, info = add_composite(sample_df, winners, rules)
         tier2_cfg = BacktestConfig(mode="tier2", bar_minutes=bar_minutes,
-                                   stagnation_bars=max(1, 60 // bar_minutes))
+                                   stagnation_bars=max(1, 60 // bar_minutes),
+                                   stop_at_boundary=split_active)
         for side, label in (("bullish", "Long"), ("bearish", "Short")):
             res = tier2_run(comp_df, side, winners, rules, tier2_cfg)
             s = summarize(res, tier2_cfg)
@@ -164,6 +166,7 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
                     "MFE (Pts)": round(t.mfe_pts, 2), "MFE 60m (Pts)": round(t.mfe60_pts, 2),
                     "Saved (Pts)": round(t.saved_pts, 2),
                     "Events": "; ".join(e[0] for e in t.events),
+                    "Status": t.status,
                 })
     sum_path, trades_path = write_ensemble(summary_rows, trade_rows, out)
     write_excel([master_path, ep_path, sum_path, trades_path], out)

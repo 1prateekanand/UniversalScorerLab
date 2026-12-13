@@ -62,7 +62,7 @@ ENSEMBLE_SUMMARY_COLUMNS = [
 ]
 ENSEMBLE_TRADE_COLUMNS = [
     "Sample", "Trade ID", "Side", "Entry Time", "Entry Price", "Exit Reason", "Realized Points",
-    "PnL (₹)", "MFE (Pts)", "MFE 60m (Pts)", "Saved (Pts)", "Events",
+    "PnL (₹)", "MFE (Pts)", "MFE 60m (Pts)", "Saved (Pts)", "Events", "Status",
 ]
 
 

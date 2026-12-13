@@ -218,3 +218,15 @@ def test_D16_fetch_standardization_rejects_misaligned_session_times():
     with pytest.raises(ValueError, match="misaligned"):
         standardize(df)
 
+
+def test_D17_boundary_open_position_is_reported_not_forced_closed():
+    ts = [datetime(2024, 1, 1, 9, 15), datetime(2024, 1, 1, 9, 30),
+          datetime(2024, 1, 1, 9, 45)]
+    bars = [(100, 100, 100, 100)] * 3
+    df = _frame(ts, bars, sig=[True, False, False])
+    res = run_backtest(df, "sig", "bullish",
+                       BacktestConfig(sizing="fixed_lot", lot_size=1, stop_at_boundary=True))
+    assert len(res.trades) == 1
+    assert res.trades[0].status == "open_at_boundary"
+    assert res.trades[0].exit_reason == "open_at_boundary"
+

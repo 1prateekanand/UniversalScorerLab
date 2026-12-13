@@ -225,7 +225,7 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
         # Mark the shared position book for every bar held by this run.
         if pos is not None:
             cfg.shared_position_book[k] = side
-        session_boundary = k == n - 1 or ts[k].date() != ts[k - 1].date()
+        session_boundary = (k == n - 1 and not cfg.stop_at_boundary) or ts[k].date() != ts[k - 1].date()
         if pos is not None and (sq[k] or session_boundary):
             if ts[k].date() != ts[k - 1].date():
                 exit_reason = "session_end"
