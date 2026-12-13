@@ -3,3 +3,5 @@ __pycache__/
 data/*.parquet
 output/
 .venv/
+
+output_full/

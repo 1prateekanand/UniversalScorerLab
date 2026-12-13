@@ -61,12 +61,25 @@ def cmf(n: int = 20) -> pl.Expr:
         pl.col("high") - pl.col("low")
     )
     mfv = mfm.fill_nan(0.0) * pl.col("volume")
-    return mfv.rolling_sum(n) / pl.col("volume").rolling_sum(n)
+    denom = pl.col("volume").rolling_sum(n)
+    return (
+        pl.when(denom.is_not_null() & (denom > 0))
+        .then(mfv.rolling_sum(n) / denom)
+        .otherwise(None)
+        .fill_nan(None)
+    )
 
 
 def session_vwap() -> pl.Expr:
     tp = (pl.col("high") + pl.col("low") + pl.col("close")) / 3
-    return (tp * pl.col("volume")).cum_sum().over("session") / pl.col("volume").cum_sum().over("session")
+    pv = tp * pl.col("volume")
+    cum_volume = pl.col("volume").cum_sum().over("session")
+    return (
+        pl.when(cum_volume.is_not_null() & (cum_volume > 0))
+        .then(pv.cum_sum().over("session") / cum_volume)
+        .otherwise(None)
+        .fill_nan(None)
+    )
 
 
 def cpr(prev_high: str = "pdh", prev_low: str = "pdl", prev_close: str = "pdc") -> dict[str, pl.Expr]:

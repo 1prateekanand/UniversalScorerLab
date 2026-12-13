@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 import argparse
 from pathlib import Path
+from datetime import datetime
 import polars as pl
 
 from data_loader.feeds import build_from_nifty_1min
@@ -73,7 +74,7 @@ def write_coverage(report: dict, out: Path) -> None:
 
 
 def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
-        source: str = "auto") -> None:
+        source: str = "auto", split_date: str = "2023-01-01") -> None:
     out.mkdir(parents=True, exist_ok=True)
     base, coverage = build_from_nifty_1min(nifty_zip, every=every, source=source)
     df = compute_all(base)
@@ -85,15 +86,21 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
         detail = "; ".join(f"{k}: {v}" for k, v in missing.items())
         raise ValueError(f"strict_mode: unresolved exit/score metrics -> {detail}")
 
+    split_active = split_date.strip().lower() not in ("none", "full")
+    split_ts = None
+    if split_active:
+        split_ts = datetime.strptime(split_date.strip(), "%Y-%m-%d")
+
+    tier1_df = df.filter(pl.col("ts") < split_ts) if split_active else df
     master_rows, all_episodes = [], []
     for name, meta in rules.items():
         for side, up in (("bullish", True), ("bearish", False)):
             sc = f"{name}|{side}"
             _, score, veto, _ = score_side(meta[side], up, sc)
-            scored = df.with_columns([score, veto])
+            scored = tier1_df.with_columns([score, veto])
             flagged, report = build_tier1_flags(scored, {side: meta[side]["exit_rules"]}, side)
             cfg = BacktestConfig.from_exit_spec(meta[side]["exit_rules"], mode="tier1")
-            coverage = score_coverage(df, meta[side])
+            coverage = score_coverage(tier1_df, meta[side])
             for th in THRESHOLDS:
                 episodes = extract_episodes(flagged, sc, name, side, th, bar_minutes=cfg.bar_minutes)
                 all_episodes.extend(episodes)
@@ -101,6 +108,7 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
                 res = run_backtest(sig, "_sig", side, cfg, veto_col=f"{sc}__veto")
                 s = summarize(res, cfg)
                 master_rows.append({
+                    "Sample": "IS" if split_active else "Full",
                     "Group": meta["group"], "Indicator": name, "Side": side.capitalize(),
                     "Threshold Bucket": f">{th}", "Total Episodes (>=30m)": len(episodes),
                     "Avg Duration (Mins)": round(sum(e["Duration (Mins)"] for e in episodes) / len(episodes), 1) if episodes else 0.0,
@@ -115,27 +123,37 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
     # ---- Tier 2: 500-point ensemble
     master_df = pl.read_csv(master_path)
     winners = select_winners(master_df)
-    comp_df, info = add_composite(df, winners, rules)
     summary_rows, trade_rows = [], []
-    for side, label in (("bullish", "Long"), ("bearish", "Short")):
-        res = tier2_run(comp_df, side, winners, rules)
-        s = summarize(res, BacktestConfig(mode="tier2"))
-        active = winners.bullish if side == "bullish" else winners.bearish
-        summary_rows.append({
-            "Side": label,
-            **{f"Winner {g}": (active.get(g) or "NA") for g in GROUPS},
-            "Active Groups": sum(1 for g in GROUPS if active.get(g)),
-            **s,
-        })
-        for i, t in enumerate(res.trades, 1):
-            trade_rows.append({
-                "Trade ID": f"{label[0]}{i:05d}", "Side": label, "Entry Time": str(t.entry_ts),
-                "Entry Price": round(t.entry, 2), "Exit Reason": t.exit_reason,
-                "Realized Points": round(t.realized_pts, 2), "PnL (₹)": round(t.pnl, 2),
-                "MFE (Pts)": round(t.mfe_pts, 2), "MFE 60m (Pts)": round(t.mfe60_pts, 2),
-                "Saved (Pts)": round(t.saved_pts, 2),
-                "Events": "; ".join(e[0] for e in t.events),
+    sample_frames = []
+    if split_active:
+        sample_frames = [("IS", df.filter(pl.col("ts") < split_ts)),
+                         ("OOS", df.filter(pl.col("ts") >= split_ts))]
+    else:
+        sample_frames = [("Full", df)]
+    for sample_name, sample_df in sample_frames:
+        comp_df, info = add_composite(sample_df, winners, rules)
+        for side, label in (("bullish", "Long"), ("bearish", "Short")):
+            res = tier2_run(comp_df, side, winners, rules)
+            s = summarize(res, BacktestConfig(mode="tier2"))
+            active = winners.bullish if side == "bullish" else winners.bearish
+            summary_rows.append({
+                "Sample": sample_name,
+                "Side": label,
+                **{f"Winner {g}": (active.get(g) or "NA") for g in GROUPS},
+                "Active Groups": sum(1 for g in GROUPS if active.get(g)),
+                **s,
             })
+            for i, t in enumerate(res.trades, 1):
+                trade_rows.append({
+                    "Sample": sample_name,
+                    "Trade ID": f"{sample_name[0]}{label[0]}{i:05d}",
+                    "Side": label, "Entry Time": str(t.entry_ts),
+                    "Entry Price": round(t.entry, 2), "Exit Reason": t.exit_reason,
+                    "Realized Points": round(t.realized_pts, 2), "PnL (₹)": round(t.pnl, 2),
+                    "MFE (Pts)": round(t.mfe_pts, 2), "MFE 60m (Pts)": round(t.mfe60_pts, 2),
+                    "Saved (Pts)": round(t.saved_pts, 2),
+                    "Events": "; ".join(e[0] for e in t.events),
+                })
     sum_path, trades_path = write_ensemble(summary_rows, trade_rows, out)
     write_excel([master_path, ep_path, sum_path, trades_path], out)
     render_leaderboard(master_path, out / "leaderboard.html")
@@ -152,5 +170,8 @@ if __name__ == "__main__":
     ap.add_argument("--no-strict", action="store_true", help="skip unresolved-metric errors")
     ap.add_argument("--source", default="auto", choices=["auto", "parquet", "zip"],
                     help="auto: Parquet if present, else the zip archive")
+    ap.add_argument("--split-date", default="2023-01-01",
+                    help="Walk-forward split date (YYYY-MM-DD), or 'none'/'full'")
     a = ap.parse_args()
-    run(a.nifty_zip, Path(a.out), a.every, strict_mode=not a.no_strict, source=a.source)
+    run(a.nifty_zip, Path(a.out), a.every, strict_mode=not a.no_strict,
+        source=a.source, split_date=a.split_date)

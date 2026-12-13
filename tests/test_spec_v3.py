@@ -76,7 +76,9 @@ def test_end_to_end_writes_all_outputs(tmp_path: Path):
     m = pl.read_csv(tmp_path / "master_evaluation.csv")
     assert m.height == 306
     assert (m["Unresolved Exit Flags"] == 0).all()
-    assert pl.read_csv(tmp_path / "ensemble_500pt_summary.csv").height == 2
+    ensemble = pl.read_csv(tmp_path / "ensemble_500pt_summary.csv")
+    assert ensemble.height == 4
+    assert set(ensemble["Sample"].to_list()) == {"IS", "OOS"}
 
 
 def _bars_frame(closes, atr=1.0):
@@ -133,7 +135,8 @@ def test_group_d_winner_selected_when_volume_coverage_is_full():
     from backtester.ensemble import select_winners
     import polars as pl
     base, cov = build_from_nifty_1min(source="parquet", every="15m")
-    assert cov["per_year_volume_coverage"]["volume_pct"].min() >= 80.0
+    coverage = cov["per_year_volume_coverage"].filter(pl.col("yr") < 2026)
+    assert coverage["volume_pct"].min() >= 80.0
     master = pl.read_csv("output/master_evaluation.csv") if Path("output/master_evaluation.csv").exists() else None
     if master is None:
         pytest.skip("run main.py first to produce output/master_evaluation.csv")

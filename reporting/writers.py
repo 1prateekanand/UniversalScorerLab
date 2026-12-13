@@ -54,14 +54,14 @@ def write_excel(csv_paths: list[Path], out_dir: Path) -> Path:
 
 
 ENSEMBLE_SUMMARY_COLUMNS = [
-    "Side", "Winner Trend", "Winner Momentum", "Winner Volatility", "Winner Volume & Order Flow",
+    "Sample", "Side", "Winner Trend", "Winner Momentum", "Winner Volatility", "Winner Volume & Order Flow",
     "Winner Market Structure & Price Action", "Active Groups", "Trade Count", "Final Balance (₹)",
     "Net Return (%)", "Cumulative Net Points", "Max Drawdown (Pts)", "Win Rate (%)", "Profit Factor",
     "Expectancy (Pts/Trade)", "Sharpe", "Avg MFE (+60m Pts)", "MFE Capture Ratio (%)", "Saved Drawdown (Pts)",
     "Max DD (%)", "Exit Breakdown (%)",
 ]
 ENSEMBLE_TRADE_COLUMNS = [
-    "Trade ID", "Side", "Entry Time", "Entry Price", "Exit Reason", "Realized Points",
+    "Sample", "Trade ID", "Side", "Entry Time", "Entry Price", "Exit Reason", "Realized Points",
     "PnL (₹)", "MFE (Pts)", "MFE 60m (Pts)", "Saved (Pts)", "Events",
 ]
 

@@ -87,6 +87,12 @@ def _heikin_ashi(o, h, l, c):
 
 
 def add_signals(df: pl.DataFrame) -> pl.DataFrame:
+    df = df.with_columns(
+        pl.when(pl.col("volume").is_not_null() & (pl.col("volume") > 0))
+        .then(pl.col("volume"))
+        .otherwise(None)
+        .alias("volume")
+    )
     if "atr14" not in df.columns:
         df = df.with_columns(atr_expr(14).alias("atr14"))
     c = pl.col("close")
@@ -242,22 +248,57 @@ def add_volatility_volume(df: pl.DataFrame) -> pl.DataFrame:
     tp = (pl.col("high") + pl.col("low") + pl.col("close")) / 3
     df = df.with_columns(
         (c - vwap).alias("CLOSE_MINUS_VWAP"),
-        ((c - vwap) / vwap * 100).alias("vwap_dist_pct"),
+        (
+            pl.when(vwap.is_not_null() & (vwap.abs() > 0))
+            .then((c - vwap) / vwap * 100)
+            .otherwise(None)
+            .fill_nan(None)
+        ).alias("vwap_dist_pct"),
         (c - vwap).alias("close_vs_vwap"),
-        ((c - vwap) / vwap * 100).alias("VWAP_DIST_PCT"),
+        (
+            pl.when(vwap.is_not_null() & (vwap.abs() > 0))
+            .then((c - vwap) / vwap * 100)
+            .otherwise(None)
+            .fill_nan(None)
+        ).alias("VWAP_DIST_PCT"),
         (pl.col("close") - pl.col("VWAP (Session VWAP)")).alias("_vwap_diff"),
     ).drop("_vwap_diff")
-    sd_vwap = ((tp - vwap) ** 2 * v).cum_sum().over("session") / v.cum_sum().over("session")
+    cum_volume = v.cum_sum().over("session")
+    sd_vwap = (
+        pl.when(cum_volume.is_not_null() & (cum_volume > 0))
+        .then(((tp - vwap) ** 2 * v).cum_sum().over("session") / cum_volume)
+        .otherwise(None)
+        .fill_nan(None)
+    )
     df = df.with_columns(
         (sd_vwap.clip(lower_bound=0).sqrt()).alias("_vwap_sd"),
     ).with_columns(
-        ((c - vwap) / pl.col("_vwap_sd")).alias("VWAP_SD_Z"),
+        (
+            pl.when(pl.col("_vwap_sd").is_not_null() & (pl.col("_vwap_sd") > 0))
+            .then((c - vwap) / pl.col("_vwap_sd"))
+            .otherwise(None)
+            .fill_nan(None)
+        ).alias("VWAP_SD_Z"),
         cmf(20).alias("CMF"),
         (v.ewm_mean(span=5, adjust=False) - v.ewm_mean(span=20, adjust=False)).alias("_vo"),
         v.rolling_mean(20).shift(1).alias("_vavg"),
     ).with_columns(
-        (pl.col("_vo") / v.ewm_mean(span=20, adjust=False) * 100).alias("VOL_OSC"),
-        (v / pl.col("_vavg")).alias("RVOL"),
+        (
+            pl.when(
+                pl.col("_vo").is_not_null()
+                & v.ewm_mean(span=20, adjust=False).is_not_null()
+                & (v.ewm_mean(span=20, adjust=False) > 0)
+            )
+            .then(pl.col("_vo") / v.ewm_mean(span=20, adjust=False) * 100)
+            .otherwise(None)
+            .fill_nan(None)
+        ).alias("VOL_OSC"),
+        (
+            pl.when(pl.col("_vavg").is_not_null() & (pl.col("_vavg") > 0))
+            .then(v / pl.col("_vavg"))
+            .otherwise(None)
+            .fill_nan(None)
+        ).alias("RVOL"),
     ).drop("_vo", "_vavg", "_vwap_sd")
     clv = ((c - pl.col("low")) - (pl.col("high") - c)) / (pl.col("high") - pl.col("low"))
     delta = (clv.fill_nan(0.0) * v)
@@ -265,7 +306,14 @@ def add_volatility_volume(df: pl.DataFrame) -> pl.DataFrame:
         delta.cum_sum().over("session").alias("_cumdelta"),
     ).with_columns(
         (pl.col("_cumdelta").diff()).alias("CUM_DELTA_SLOPE"),
-        ((pl.col("_cumdelta") - pl.col("_cumdelta").rolling_mean(20)) / pl.col("_cumdelta").rolling_std(20)).alias("CUM_DELTA_Z"),
+        (
+            pl.when(pl.col("_cumdelta").rolling_std(20).is_not_null()
+                    & (pl.col("_cumdelta").rolling_std(20) > 0))
+            .then((pl.col("_cumdelta") - pl.col("_cumdelta").rolling_mean(20))
+                  / pl.col("_cumdelta").rolling_std(20))
+            .otherwise(None)
+            .fill_nan(None)
+        ).alias("CUM_DELTA_Z"),
         (delta.rolling_sum(3) < 0).cast(pl.Float64).fill_null(0).alias("CUM_DELTA_3BAR_NEG"),
         (delta.rolling_sum(3) > 0).cast(pl.Float64).fill_null(0).alias("CUM_DELTA_3BAR_POS"),
     ).drop("_cumdelta")
@@ -273,16 +321,34 @@ def add_volatility_volume(df: pl.DataFrame) -> pl.DataFrame:
     mf = tpd * v
     pos = pl.when(tpd > tpd.shift(1)).then(mf).otherwise(0.0)
     neg = pl.when(tpd < tpd.shift(1)).then(mf).otherwise(0.0)
-    mfr = pos.rolling_sum(14) / neg.rolling_sum(14)
-    df = df.with_columns((100 - 100 / (1 + mfr)).alias("MFI"))
+    pos_sum, neg_sum = pos.rolling_sum(14), neg.rolling_sum(14)
+    mfr = (
+        pl.when(neg_sum.is_not_null() & (neg_sum > 0))
+        .then(pos_sum / neg_sum)
+        .otherwise(None)
+        .fill_nan(None)
+    )
+    df = df.with_columns(
+        pl.when(mfr.is_not_null())
+        .then(100 - 100 / (1 + mfr))
+        .otherwise(None)
+        .fill_nan(None)
+        .alias("MFI")
+    )
     obv = (pl.when(c > c.shift(1)).then(v).when(c < c.shift(1)).then(-v).otherwise(0.0)).cum_sum()
     df = df.with_columns(obv.alias("OBV")).with_columns(
         (pl.col("OBV") - pl.col("OBV").rolling_mean(20)).alias("OBV_MINUS_SMA20"),
     )
     # ---- Anchored VWAP: anchored to first session of the calendar week
-    wk = pl.col("session").cast(pl.Date).dt.week()
-    df = df.with_columns(wk.alias("_wk")).with_columns(
-        (((tp * v).cum_sum().over("_wk")) / (v.cum_sum().over("_wk"))).alias("AVWAP"),
+    iso_key = (pl.col("session").cast(pl.Date).dt.iso_year() * 100 +
+               pl.col("session").cast(pl.Date).dt.week())
+    df = df.with_columns(iso_key.alias("_wk")).with_columns(
+        (
+            pl.when(v.cum_sum().over("_wk").is_not_null() & (v.cum_sum().over("_wk") > 0))
+            .then(((tp * v).cum_sum().over("_wk")) / v.cum_sum().over("_wk"))
+            .otherwise(None)
+            .fill_nan(None)
+        ).alias("AVWAP"),
     ).with_columns(
         ((c - pl.col("AVWAP")) / pl.col("AVWAP") * 100).alias("avwap_dist_pct"),
         (c - pl.col("AVWAP")).alias("close_vs_avwap"),

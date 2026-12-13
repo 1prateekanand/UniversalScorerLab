@@ -2,6 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from datetime import time
+from pathlib import Path
 import polars as pl
 
 SESSION_START = time(9, 15)
@@ -21,6 +22,29 @@ def load_bars(path: str) -> pl.DataFrame:
     df = pl.read_parquet(path) if path.endswith(".parquet") else pl.read_csv(path, try_parse_dates=True)
     df.columns = [c.lower() for c in df.columns]
     return df.with_columns(pl.col("ts").cast(pl.Datetime)).sort("ts")
+
+
+def load_extracted_csv_dir(directory: str | Path) -> pl.DataFrame:
+    """Load extracted 1-minute CSVs as a fallback when a ZIP archive is unavailable."""
+    directory = Path(directory)
+    csv_files = sorted(directory.rglob("*.csv"))
+    if not csv_files:
+        raise FileNotFoundError(f"No extracted CSV files found inside {directory}")
+    frames = []
+    for path in csv_files:
+        df = pl.read_csv(path, ignore_errors=True).rename(lambda c: c.lower().strip())
+        ts_col = "timestamp" if "timestamp" in df.columns else ("date" if "date" in df.columns else "ts")
+        cols = [
+            pl.col(ts_col).cast(pl.Utf8).str.slice(0, 19).str.to_datetime(strict=False).alias("ts"),
+            pl.col("open").cast(pl.Float64, strict=False).alias("open"),
+            pl.col("high").cast(pl.Float64, strict=False).alias("high"),
+            pl.col("low").cast(pl.Float64, strict=False).alias("low"),
+            pl.col("close").cast(pl.Float64, strict=False).alias("close"),
+        ]
+        cols.append(pl.col("volume").cast(pl.Float64, strict=False).alias("volume")
+                    if "volume" in df.columns else pl.lit(None, dtype=pl.Float64).alias("volume"))
+        frames.append(df.select(cols))
+    return pl.concat(frames, how="diagonal_relaxed").drop_nulls(["ts"])
 
 
 def resample_15m(bars_1m: pl.DataFrame) -> pl.DataFrame:

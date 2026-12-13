@@ -1,6 +1,7 @@
 """Sustained high-score episode extractor (>= min_minutes above a threshold)."""
 from __future__ import annotations
 import polars as pl
+from datetime import time
 
 THRESHOLDS = (70, 80, 90)
 
@@ -18,11 +19,12 @@ def extract_episodes(df: pl.DataFrame, score_col: str, indicator: str, side: str
             i += 1
             continue
         j = i
-        while j < n and above[j] and ts[j].date() == ts[i].date():
+        while (j < n and above[j] and ts[j].date() == ts[i].date()
+               and ts[j].time() <= time(15, 15)):
             j += 1
         duration = (j - i) * bar_minutes
         if duration >= min_minutes:
-            exit_idx = j if j < n else j - 1
+            exit_idx = j - 1
             post_idx = min(exit_idx + max(1, 30 // bar_minutes), n - 1)
             seg = scores[i:j]
             episodes.append({

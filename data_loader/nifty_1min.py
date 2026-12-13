@@ -48,6 +48,29 @@ SESSION_START, SESSION_END = time(9, 15), time(15, 29)
 
 def load_nifty_1min(zip_path: Path | str = DATA_ZIP) -> tuple[pl.DataFrame, dict]:
     """Returns (bars, report). bars: ts, open, high, low, close, volume (null where absent)."""
+    zip_path = Path(zip_path)
+    extracted_dir = zip_path.parent / "1min"
+    if not zip_path.exists():
+        from .loader import load_extracted_csv_dir
+        csv_files = sorted(extracted_dir.rglob("*.csv"))
+        raw = load_extracted_csv_dir(extracted_dir)
+        rows_in = raw.height
+        bars = raw.unique(subset=["ts"], keep="first", maintain_order=True).sort("ts")
+        t = bars["ts"].dt.time()
+        in_session = (t >= SESSION_START) & (t <= SESSION_END)
+        bars = bars.filter(in_session).select("ts", "open", "high", "low", "close", "volume")
+        full = _report(bars, rows_in, str(extracted_dir))
+        report = {
+            "files": len(csv_files),
+            "rows_read": rows_in,
+            "source": str(extracted_dir),
+            "rows": bars.height,
+            "first": str(bars["ts"].min()),
+            "last": str(bars["ts"].last()),
+            "per_year_volume_coverage": full["per_year_volume_coverage"],
+        }
+        return bars, report
+
     frames = []
     with zipfile.ZipFile(zip_path) as z:
         members = sorted(n for n in z.namelist() if MEMBER_RE.match(n))
