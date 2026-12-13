@@ -42,3 +42,16 @@ def test_D02_closes_at_calendar_session_boundary_without_1515():
     assert len(res.trades) == 1
     assert res.trades[0].exit_reason == "session_end"
 
+
+def test_D03_cost_scales_with_quantity():
+    ts = [datetime(2024, 1, 1, 9, 15) + timedelta(minutes=15 * i) for i in range(5)]
+    bars = [(100, 100, 100, 100), (100, 100, 100, 100), (100, 101, 99, 100),
+            (100, 101, 99, 100), (100, 101, 99, 100)]
+    df = _frame(ts, bars, sig=[True, False, False, False, False],
+                x_partial=[False, False, True, False, False])
+    cfg = BacktestConfig(sizing="fixed_lot", lot_size=150, lots=1,
+                         cost_per_unit=0.10, partial_pct=0.5, slippage_pts=0)
+    res = run_backtest(df, "sig", "bullish", cfg)
+    trade = res.trades[0]
+    assert trade.pnl == -165.0
+
