@@ -4,7 +4,7 @@ from pathlib import Path
 import polars as pl
 
 MASTER_COLUMNS = [
-    "Group", "Indicator", "Side", "Threshold Bucket", "Sizing", "Initial Balance (₹)",
+    "Sample", "Group", "Indicator", "Side", "Threshold Bucket", "Sizing", "Initial Balance (₹)",
     "Final Balance (₹)", "Net Return (%)", "Cumulative Net Points", "Max Drawdown (Pts)", "Total Episodes (>=30m)", "Avg Duration (Mins)",
     "Win Rate (%)", "Profit Factor", "Expectancy (Pts/Trade)", "Sharpe", "Avg MFE (+60m Pts)",
     "MFE Capture Ratio (%)", "Saved Drawdown (Pts)", "Exit Breakdown (%)", "Max DD (%)",

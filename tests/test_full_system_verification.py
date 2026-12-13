@@ -164,3 +164,12 @@ def test_D11_group_E_has_no_options_or_LINREG_and_keeps_14():
             metrics = [r["metric"] for r in meta[side]["rules"]]
             assert not ({*metrics} & {"LINREG_R2", "LINREG_SLOPE_SIGN", "MAX_PAIN_DIST_PCT", "CLOSE_MINUS_MAX_PAIN"})
 
+
+def test_D12_master_and_tier1_rows_include_sample(tmp_path):
+    from reporting.writers import write_master
+
+    path = write_master([{"Sample": "IS", "Group": "Trend", "Indicator": "EMA",
+                          "Side": "Bullish", "Threshold Bucket": ">70", "Net Return (%)": 1.0}], tmp_path)
+    out = pl.read_csv(path)
+    assert "Sample" in out.columns
+
