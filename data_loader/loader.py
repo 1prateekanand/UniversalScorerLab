@@ -47,15 +47,16 @@ def load_extracted_csv_dir(directory: str | Path) -> pl.DataFrame:
     return pl.concat(frames, how="diagonal_relaxed").drop_nulls(["ts"])
 
 
-def resample_15m(bars_1m: pl.DataFrame) -> pl.DataFrame:
+def resample_15m(bars_1m: pl.DataFrame, min_complete_minutes: int = 10) -> pl.DataFrame:
     """Resample 1-minute bars to closed 15-minute bars anchored on 09:15."""
     return (
         bars_1m.group_by_dynamic("ts", every="15m", offset="0m", closed="left", label="left")
         .agg(
             pl.col("open").first(), pl.col("high").max(), pl.col("low").min(),
-            pl.col("close").last(), pl.col("volume").sum(),
+            pl.col("close").last(), pl.col("volume").sum(), pl.len().alias("minute_count"),
         )
         .filter(pl.col("ts").dt.time().is_between(SESSION_START, time(15, 29)))
+        .filter(pl.col("minute_count") >= min_complete_minutes)
     )
 
 
@@ -102,7 +103,7 @@ def mark_no_trade_sessions(df: pl.DataFrame, daily: pl.DataFrame) -> pl.DataFram
 SESSION_COLS = ["session", "is_reference_bar", "entry_allowed_time", "square_off_bar"]
 
 
-def resample_frame(df: pl.DataFrame, every: str = "15m") -> pl.DataFrame:
+def resample_frame(df: pl.DataFrame, every: str = "15m", min_complete_minutes: int = 10) -> pl.DataFrame:
     """Resample the whole aligned frame to closed bars.
 
     Column roles follow the suffix: *open -> first, *high -> max, *low -> min,
@@ -131,8 +132,9 @@ def resample_frame(df: pl.DataFrame, every: str = "15m") -> pl.DataFrame:
     out = (
         base.sort("ts")
         .group_by_dynamic("ts", every=every, closed="left", label="left")
-        .agg(aggs)
+        .agg([*aggs, pl.len().alias("minute_count")])
         .filter(pl.col("ts").dt.time().is_between(SESSION_START, time(15, 15)))
+        .filter(pl.col("minute_count") >= min_complete_minutes)
         .drop_nulls(["open"])
     )
     return session_flags(out)

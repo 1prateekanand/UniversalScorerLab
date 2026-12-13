@@ -5,6 +5,7 @@ import polars as pl
 from backtester.engine import BacktestConfig, run_backtest
 from main import score_coverage
 from indicators.primitives import atr
+from data_loader.loader import resample_15m
 
 
 def _frame(ts, bars, **extra):
@@ -96,4 +97,18 @@ def test_D07_atr_output_is_null_during_warmup():
     })
     values = df.with_columns(atr(14).alias("a"))["a"].to_list()
     assert values[0] is None
+
+
+def test_D08_drops_three_minute_partial_window():
+    ts = [datetime(2024, 1, 1, 9, 15) + timedelta(minutes=i) for i in range(3)]
+    df = pl.DataFrame({
+        "ts": ts,
+        "open": [100.0] * 3,
+        "high": [101.0] * 3,
+        "low": [99.0] * 3,
+        "close": [100.0] * 3,
+        "volume": [1.0] * 3,
+    })
+    out = resample_15m(df)
+    assert out.height == 0
 
