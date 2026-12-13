@@ -30,6 +30,11 @@ Put the 1-minute archive at `data/nifty_1min_2017_2026.zip` (included). Run with
 `python main.py --nifty-zip data/nifty_1min_2017_2026.zip --out output`.
 See `data/README.md` for coverage and limitations (spot only, no options or futures, volume null before 2026).
 
+Pipeline options:
+- `--split-date YYYY-MM-DD` for an IS/OOS walk-forward split; use `--split-date none` for a Full run.
+- `--every 15m` or `--every 5m` selects bar size; MFE and stagnation windows are converted to bars dynamically.
+- `min_atr` is configured in `BacktestConfig` (`0.5` points by default) to floor ATR sizing and stop distances.
+
 ## Known issues (read before trusting results)
 - **P&L sizing is not realistic yet.** Every trade uses 1 lot (75 units) regardless of the ₹10,000
   balance, and margin is not modelled. At spot prices of roughly 10,000-25,000 one lot is far larger
