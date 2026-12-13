@@ -24,7 +24,12 @@ class BacktestConfig:
     initial_balance: float = 10_000.0
     lot_size: int = 75
     slippage_pts: float = 0.5
-    cost_per_trade: float = 60.0          # per full round trip; charged pro-rata per leg
+    cost_per_unit: float = 0.0            # per-unit/per-lot round-trip cost
+    cost_per_trade: float | None = None   # deprecated: flat fallback only when explicitly passed
+    min_atr: float = 0.5
+    max_qty: int | None = None
+    shared_position_book: dict = field(default_factory=dict)
+    stop_at_boundary: bool = False
     square_off: time = time(15, 15)
     no_entry_from: time = time(14, 45)
     cooldown_bars: int = 2
@@ -96,6 +101,7 @@ class Trade:
     saved_pts: float
     events: list
     legs: list
+    status: str = "closed"
 
 
 @dataclass
@@ -131,6 +137,13 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
     win = max(1, cfg.mfe_window_minutes // cfg.bar_minutes)
     tier2 = cfg.mode == "tier2"
 
+    def trade_cost(qty: int, frac: float) -> float:
+        if cfg.cost_per_unit != 0.0:
+            return cfg.cost_per_unit * qty * frac
+        if cfg.cost_per_trade is not None:
+            return cfg.cost_per_trade * frac
+        return 0.0
+
     bal = cfg.initial_balance
     res = Result()
     trades = res.trades
@@ -140,7 +153,7 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
     def leg(p: _Pos, price: float, when, reason: str, frac: float) -> None:
         nonlocal bal
         pts = (price - p.entry) * sign
-        pnl = pts * p.qty * frac - cfg.cost_per_trade * frac
+        pnl = pts * p.qty * frac - trade_cost(p.qty, frac)
         bal += pnl
         p.legs.append({"ts": when, "reason": reason, "price": price, "frac": frac, "pts": pts, "pnl": pnl})
         p.remaining -= frac
@@ -203,12 +216,25 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
     for k in range(1, n):
         t = k - 1
         a_t = atr[t]
+        if a_t is not None and not math.isnan(a_t):
+            a_t = max(float(a_t), cfg.min_atr)
         closed = False
         if pos is not None:
             pos.atr_now = a_t if a_t is not None else pos.atr
-        if pos is not None and sq[k]:
-            leg(pos, o[k] - sign * slip, ts[k], "square_off", pos.remaining)
+        # Mark the shared position book for every bar held by this run.
+        if pos is not None:
+            cfg.shared_position_book[k] = side
+        session_boundary = k == n - 1 or ts[k].date() != ts[k - 1].date()
+        if pos is not None and (sq[k] or session_boundary):
+            if k == n - 1:
+                exit_reason = "end_of_data"
+            elif ts[k].date() != ts[k - 1].date():
+                exit_reason = "session_end"
+            else:
+                exit_reason = "square_off"
+            leg(pos, o[k] - sign * slip, ts[k], exit_reason, pos.remaining)
             pos, closed = None, True
+            cfg.shared_position_book.pop(k, None)
         elif pos is not None:
             if stop_check(pos, k):
                 pos, closed = None, True
@@ -243,12 +269,17 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
                 xt_now[0], fs_now[0] = xt[t], fs[t]
                 update(pos, k)
         # new entry: signal on closed bar t, filled at open k, never on an exit bar
-        if pos is None and not closed and sig[t] and not veto[t] and not sq[k] and not late[k] \
-                and t > cool and a_t is not None and not math.isnan(a_t) and bal > 0:
+        owner = cfg.shared_position_book.get(k)
+        shared_free = owner is None or owner == side
+        if pos is None and shared_free and not closed and sig[t] and not veto[t] and not sq[k] and not late[k] \
+                and t > cool and a_t is not None and not math.isnan(a_t) and bal > 0 \
+                and ts[k].date() == ts[t].date():
             if cfg.sizing == "fixed_lot":
                 qty = cfg.lot_size * cfg.lots
             else:  # risk_pct: equity * risk / (1.0 * ATR), sized at bar t+1 from bar t data
                 qty = math.floor(bal * cfg.risk_per_trade_pct / a_t) if a_t > 0 else 0
+            if cfg.max_qty is not None:
+                qty = min(qty, cfg.max_qty)
             entry = o[k] + sign * slip
             pos = _Pos(i=k, side=side, ts=ts[k], entry=entry, atr=a_t,
                        stop=entry - sign * a_t, hi=entry, lo=entry,
@@ -257,16 +288,30 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
                 pos = None  # too small to trade at this equity: skip the signal
             else:
                 pos.atr_now = a_t
+                cfg.shared_position_book[k] = side
                 if stop_check(pos, k):
                     pos = None
                     cool = k + cfg.cooldown_bars
+                    cfg.shared_position_book.pop(k, None)
                 else:
                     xt_now[0], fs_now[0] = xt[t], None
                     update(pos, k)
+        if pos is None and bal <= 0:
+            closed = True
         res.equity.append(bal)
 
-    if pos is not None:  # end of data: flatten
-        leg(pos, c[-1], ts[-1], "end_of_data", pos.remaining)
+    if pos is not None:
+        if cfg.stop_at_boundary:
+            trades.append(Trade(
+                side=side, entry_ts=pos.ts, entry=pos.entry,
+                exit_reason="open_at_boundary", realized_pts=0.0, pnl=0.0,
+                mfe_pts=pos.mfe, mfe60_pts=pos.mfe60, saved_pts=0.0,
+                events=list(pos.events), legs=list(pos.legs),
+                status="open_at_boundary",
+            ))
+            cfg.shared_position_book.pop(n - 1, None)
+        else:
+            leg(pos, c[-1], ts[-1], "end_of_data", pos.remaining)
     res.final_balance = bal
     return res
 

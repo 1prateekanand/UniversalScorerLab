@@ -1,0 +1,31 @@
+from datetime import datetime, timedelta
+
+import polars as pl
+
+from backtester.engine import BacktestConfig, run_backtest
+
+
+def _frame(ts, bars, **extra):
+    d = {
+        "ts": ts,
+        "open": [b[0] for b in bars],
+        "high": [b[1] for b in bars],
+        "low": [b[2] for b in bars],
+        "close": [b[3] for b in bars],
+        "atr14": [1.0] * len(bars),
+    }
+    d.update(extra)
+    return pl.DataFrame(d)
+
+
+def test_D01_last_bar_signal_does_not_fill_next_session():
+    ts = [
+        datetime(2024, 1, 1, 15, 15),
+        datetime(2024, 1, 2, 9, 15),
+        datetime(2024, 1, 2, 9, 30),
+    ]
+    bars = [(100, 100, 100, 100)] * 3
+    df = _frame(ts, bars, sig=[True, False, False])
+    res = run_backtest(df, "sig", "bullish", BacktestConfig(sizing="fixed_lot", lot_size=1, slippage_pts=0))
+    assert len(res.trades) == 0
+
