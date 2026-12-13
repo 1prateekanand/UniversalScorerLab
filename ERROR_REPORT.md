@@ -13,4 +13,5 @@
 | D11 | Medium | Group E contained options-derived and LINREG trend metrics. | Fixed | 10ff99a |
 | D12 | Medium | Master/Tier 1 evaluation rows lacked a sample identifier. | Fixed | 5600569 |
 | D13 | Medium | Holding Credit could carry breakout state across session dates. | Fixed | c3c577d |
-| D14 | Medium | --every was not propagated into MFE/stagnation bar windows. | Fixed | Pending |
+| D14 | Medium | --every was not propagated into MFE/stagnation bar windows. | Fixed | f2e0ca9 |
+| D15 | Low | Outputs used an ambiguous Sharpe label. | Fixed | Pending |

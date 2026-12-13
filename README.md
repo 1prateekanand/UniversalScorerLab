@@ -62,7 +62,7 @@ What works now:
 Known limits:
 - Gap-through fills can lose more than 2% of equity (for example, a 2-ATR gap costs 4%).
 - Options-feed metrics (VIX, straddle, PCR, basis, ADR, OI) are still null, so those flags never fire.
-- Not implemented: `rel_to` veto key (ignored); Sharpe is per trade, not annualised; no walk-forward split yet.
+- Not implemented: `rel_to` veto key (ignored). `Trade t-stat` is per trade (mu/sigma * sqrt(n)); it is not an annualised Sharpe ratio.
 
 ## Tests
 `python -m pytest -q tests` (25 pass, 1 skipped until the Parquet file exists; about 30 s).

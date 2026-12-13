@@ -49,7 +49,8 @@ def select_winners(master: pl.DataFrame, min_trades: int = MIN_TRADES,
             if sub.height == 0:
                 bucket[g] = None
                 continue
-            top = sub.sort(["Profit Factor", "Expectancy (Pts/Trade)", "Sharpe"],
+            stat_col = "Trade t-stat" if "Trade t-stat" in sub.columns else "Sharpe"
+            top = sub.sort(["Profit Factor", "Expectancy (Pts/Trade)", stat_col],
                            descending=True, nulls_last=True).row(0, named=True)
             bucket[g] = top["Indicator"]
     return w

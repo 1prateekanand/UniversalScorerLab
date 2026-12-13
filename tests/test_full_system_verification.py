@@ -193,3 +193,15 @@ def test_D14_every_5m_sets_mfe_window_to_12_bars():
     bars = 60 // cfg.bar_minutes
     assert bars == 12
 
+
+def test_D15_summary_uses_trade_tstat_not_sharpe():
+    from backtester.engine import summarize
+
+    cfg = BacktestConfig()
+    summary = summarize(run_backtest(_frame(
+        [datetime(2024, 1, 1, 9, 15), datetime(2024, 1, 1, 9, 30)],
+        [(100, 100, 100, 100), (100, 100, 100, 100)],
+        sig=[False, False]), "sig", "bullish", cfg), cfg)
+    assert "Trade t-stat" in summary
+    assert "Sharpe" not in summary
+

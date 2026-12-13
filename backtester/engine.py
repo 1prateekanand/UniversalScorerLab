@@ -389,7 +389,7 @@ def summarize(res: Result, cfg: BacktestConfig) -> dict:
         "Avg MFE (+60m Pts)": round(avg_mfe60, 2),
         "MFE Capture Ratio (%)": round(avg_realized / avg_mfe60 * 100, 2) if avg_mfe60 > 0 else 0.0,
         "Saved Drawdown (Pts)": round(sum(t.saved_pts for t in trades), 2),
-        "Sharpe": sharpe,
+        "Trade t-stat": sharpe,
         "1-Lot Tighten Events": fallback_events,
         "Exit Breakdown (%)": breakdown,
         "Max DD (%)": round(max_dd, 2),

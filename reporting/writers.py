@@ -6,7 +6,7 @@ import polars as pl
 MASTER_COLUMNS = [
     "Sample", "Group", "Indicator", "Side", "Threshold Bucket", "Sizing", "Initial Balance (₹)",
     "Final Balance (₹)", "Net Return (%)", "Cumulative Net Points", "Max Drawdown (Pts)", "Total Episodes (>=30m)", "Avg Duration (Mins)",
-    "Win Rate (%)", "Profit Factor", "Expectancy (Pts/Trade)", "Sharpe", "Avg MFE (+60m Pts)",
+    "Win Rate (%)", "Profit Factor",     "Expectancy (Pts/Trade)", "Trade t-stat", "Avg MFE (+60m Pts)",
     "MFE Capture Ratio (%)", "Saved Drawdown (Pts)", "Exit Breakdown (%)", "Max DD (%)",
     "Trade Count", "Unresolved Exit Flags", "Null-Fed Exit Flags", "Min Score Coverage (%)", "Rank in Group",
 ]
@@ -57,7 +57,7 @@ ENSEMBLE_SUMMARY_COLUMNS = [
     "Sample", "Side", "Winner Trend", "Winner Momentum", "Winner Volatility", "Winner Volume & Order Flow",
     "Winner Market Structure & Price Action", "Active Groups", "Trade Count", "Final Balance (₹)",
     "Net Return (%)", "Cumulative Net Points", "Max Drawdown (Pts)", "Win Rate (%)", "Profit Factor",
-    "Expectancy (Pts/Trade)", "Sharpe", "Avg MFE (+60m Pts)", "MFE Capture Ratio (%)", "Saved Drawdown (Pts)",
+    "Expectancy (Pts/Trade)", "Trade t-stat", "Avg MFE (+60m Pts)", "MFE Capture Ratio (%)", "Saved Drawdown (Pts)",
     "Max DD (%)", "Exit Breakdown (%)",
 ]
 ENSEMBLE_TRADE_COLUMNS = [
