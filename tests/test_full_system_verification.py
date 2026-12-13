@@ -230,3 +230,11 @@ def test_D17_boundary_open_position_is_reported_not_forced_closed():
     assert res.trades[0].status == "open_at_boundary"
     assert res.trades[0].exit_reason == "open_at_boundary"
 
+
+def test_D18_load_extracted_csv_dir_is_referenced_by_csv_fallback():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "data_loader" / "nifty_1min.py").read_text(encoding="utf-8")
+    assert "load_extracted_csv_dir" in text
+
