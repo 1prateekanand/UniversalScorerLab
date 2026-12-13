@@ -103,13 +103,18 @@ def mark_no_trade_sessions(df: pl.DataFrame, daily: pl.DataFrame) -> pl.DataFram
 SESSION_COLS = ["session", "is_reference_bar", "entry_allowed_time", "square_off_bar"]
 
 
-def resample_frame(df: pl.DataFrame, every: str = "15m", min_complete_minutes: int = 10) -> pl.DataFrame:
+def resample_frame(df: pl.DataFrame, every: str = "15m", min_complete_minutes: int | None = None) -> pl.DataFrame:
     """Resample the whole aligned frame to closed bars.
 
     Column roles follow the suffix: *open -> first, *high -> max, *low -> min,
     *close -> last, *volume -> sum, everything else (options feed) -> last.
     Session flags are recomputed on the new bars. Overnight/empty windows dropped.
     """
+    if min_complete_minutes is None:
+        import re
+        match = re.match(r"(\d+)", str(every))
+        size = int(match.group(1)) if match else 15
+        min_complete_minutes = max(1, round(size * 2 / 3))
     base = df.select([c for c in df.columns if c not in SESSION_COLS])
     aggs = []
     for c in base.columns:

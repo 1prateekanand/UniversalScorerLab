@@ -99,6 +99,8 @@ Bars: scoring and execution run on 15-minute closed bars (`--every 15m`, the def
 Use `--every 1m` for the old 1-minute behaviour.
 
 ## Assumptions to confirm
+- **Capital scope:** Long and Short ensemble sides are evaluated independently with an allocation of
+  ₹10,000 per side. P&L and balances are not a shared portfolio book.
 - Parameter sensitivity is not validated by default. Summary headers include `Validation Status: unvalidated_defaults`
   until thresholds and sizing parameters are sensitivity-tested.
 - Trade sizing: 1 lot of NIFTY futures (`lot_size=75` in `BacktestConfig`). Lot size has changed

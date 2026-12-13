@@ -19,6 +19,14 @@ EPISODE_COLUMNS = [
 
 def write_master(rows: list[dict], out_dir: Path) -> Path:
     df = pl.DataFrame(rows)
+    if "Profit Factor" in df.columns:
+        df = df.with_columns(
+            pl.col("Profit Factor").map_elements(
+                lambda v: "inf" if v is not None and v == float("inf") else ("0" if v is None else str(v)),
+                return_dtype=pl.String,
+            )
+            .alias("Profit Factor")
+        )
     # rank within (group, side, threshold bucket) by net return
     df = df.with_columns(
         pl.col("Net Return (%)").rank("ordinal", descending=True).over(["Group", "Side", "Threshold Bucket"])
@@ -54,7 +62,7 @@ def write_excel(csv_paths: list[Path], out_dir: Path) -> Path:
 
 
 ENSEMBLE_SUMMARY_COLUMNS = [
-    "Sample", "Side", "Winner Trend", "Winner Momentum", "Winner Volatility", "Winner Volume & Order Flow",
+    "Sample", "Side", "Capital Allocation", "Winner Trend", "Winner Momentum", "Winner Volatility", "Winner Volume & Order Flow",
     "Winner Market Structure & Price Action", "Active Groups", "Trade Count", "Final Balance (₹)",
     "Net Return (%)", "Cumulative Net Points", "Max Drawdown (Pts)", "Win Rate (%)", "Profit Factor",
     "Expectancy (Pts/Trade)", "Trade t-stat", "Avg MFE (+60m Pts)", "MFE Capture Ratio (%)", "Saved Drawdown (Pts)",
@@ -68,6 +76,13 @@ ENSEMBLE_TRADE_COLUMNS = [
 
 def write_ensemble(summary_rows: list[dict], trade_rows: list[dict], out_dir: Path) -> tuple[Path, Path]:
     s = pl.DataFrame(summary_rows) if summary_rows else pl.DataFrame({c: [] for c in ENSEMBLE_SUMMARY_COLUMNS})
+    if "Profit Factor" in s.columns:
+        s = s.with_columns(
+            pl.col("Profit Factor").map_elements(
+                lambda v: "inf" if v is not None and v == float("inf") else ("0" if v is None else str(v)),
+                return_dtype=pl.String,
+            ).alias("Profit Factor")
+        )
     t = pl.DataFrame(trade_rows) if trade_rows else pl.DataFrame({c: [] for c in ENSEMBLE_TRADE_COLUMNS})
     sp = out_dir / "ensemble_500pt_summary.csv"
     tp = out_dir / "ensemble_trades.csv"

@@ -32,6 +32,9 @@ class BacktestConfig:
     stop_at_boundary: bool = False
     square_off: time = time(15, 15)
     no_entry_from: time = time(14, 45)
+    entry_window: str = "full"
+    initial_stop_atr: float = 1.0
+    partial_atr: float = 1.5
     cooldown_bars: int = 2
     mode: str = "tier1"                   # "tier1" | "tier2"
     be_after_atr: float = 1.0
@@ -135,6 +138,15 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
     times = [t.time() for t in ts]
     sq = [t >= cfg.square_off for t in times]
     late = [t >= cfg.no_entry_from for t in times]
+    def entry_allowed(k: int) -> bool:
+        t = times[k]
+        if cfg.entry_window == "no_opening":
+            return t >= time(9, 30) and t < time(15, 0)
+        if cfg.entry_window == "prime":
+            return time(9, 30) <= t < time(14, 30)
+        if cfg.entry_window == "no_midday":
+            return (time(9, 30) <= t < time(11, 45)) or (time(13, 0) <= t < time(14, 30))
+        return t >= time(9, 15) and t < time(15, 0)
     win = max(1, cfg.mfe_window_minutes // cfg.bar_minutes)
     tier2 = cfg.mode == "tier2"
 
@@ -252,7 +264,7 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
                 if reason:
                     leg(pos, o[k] - sign * slip, ts[k], reason, pos.remaining)
                     pos, closed = None, True
-                elif xp[t] and not pos.partial_done and cfg.partial_pct > 0:
+                elif (xp[t] or (tier2 and pos.mfe >= cfg.partial_atr * pos.atr)) and not pos.partial_done and cfg.partial_pct > 0:
                     pos.partial_done = True
                     if pos.qty < 2:
                         # 1-lot guard: cannot split. Move to break-even and tighten the trail to
@@ -272,7 +284,8 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
         # new entry: signal on closed bar t, filled at open k, never on an exit bar
         owner = cfg.shared_position_book.get(k)
         shared_free = owner is None or owner == side
-        if pos is None and shared_free and not closed and sig[t] and not veto[t] and not sq[k] and not late[k] \
+        if pos is None and shared_free and not closed and sig[t] and not veto[t] and not sq[k] \
+                and entry_allowed(k) \
                 and t > cool and a_t is not None and not math.isnan(a_t) and bal > 0 \
                 and ts[k].date() == ts[t].date():
             if cfg.sizing == "fixed_lot":
@@ -283,8 +296,8 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
                 qty = min(qty, cfg.max_qty)
             entry = o[k] + sign * slip
             pos = _Pos(i=k, side=side, ts=ts[k], entry=entry, atr=a_t,
-                       stop=entry - sign * a_t, hi=entry, lo=entry,
-                       initial_stop=entry - sign * a_t, qty=qty)
+                       stop=entry - sign * cfg.initial_stop_atr * a_t, hi=entry, lo=entry,
+                       initial_stop=entry - sign * cfg.initial_stop_atr * a_t, qty=qty)
             if qty < 1:
                 pos = None  # too small to trade at this equity: skip the signal
             else:

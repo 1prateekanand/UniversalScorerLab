@@ -96,37 +96,41 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
     if split_active:
         split_ts = datetime.strptime(split_date.strip(), "%Y-%m-%d")
 
-    tier1_df = df.filter(pl.col("ts") < split_ts) if split_active else df
-    if tier1_df.height == 0:
-        print(f"WARNING: IS split is empty for split date {split_date}; skipping Tier 1.")
-        tier1_df = tier1_df
+    tier1_frames = (
+        [("IS", df.filter(pl.col("ts") < split_ts)), ("OOS", df.filter(pl.col("ts") >= split_ts))]
+        if split_active else [("Full", df)]
+    )
     master_rows, all_episodes = [], []
-    for name, meta in rules.items():
-        for side, up in (("bullish", True), ("bearish", False)):
-            sc = f"{name}|{side}"
-            _, score, veto, _ = score_side(meta[side], up, sc)
-            scored = tier1_df.with_columns([score, veto])
-            flagged, report = build_tier1_flags(scored, {side: meta[side]["exit_rules"]}, side)
-            cfg = BacktestConfig.from_exit_spec(meta[side]["exit_rules"], mode="tier1",
-                                                bar_minutes=bar_minutes,
-                                                stop_at_boundary=split_active)
-            coverage = score_coverage(tier1_df, meta[side])
-            for th in THRESHOLDS:
-                episodes = extract_episodes(flagged, sc, name, side, th, bar_minutes=cfg.bar_minutes)
-                all_episodes.extend(episodes)
-                sig = flagged.with_columns((pl.col(sc) > th).alias("_sig"))
-                res = run_backtest(sig, "_sig", side, cfg, veto_col=f"{sc}__veto")
-                s = summarize(res, cfg)
-                master_rows.append({
-                    "Sample": "IS" if split_active else "Full",
-                    "Group": meta["group"], "Indicator": name, "Side": side.capitalize(),
-                    "Threshold Bucket": f">{th}", "Total Episodes (>=30m)": len(episodes),
-                    "Avg Duration (Mins)": round(sum(e["Duration (Mins)"] for e in episodes) / len(episodes), 1) if episodes else 0.0,
-                    "Unresolved Exit Flags": len(report["unresolved"]),
-                    "Null-Fed Exit Flags": len(report["null_fed"]),
-                    "Min Score Coverage (%)": coverage,
-                    **s,
-                })
+    for sample_name, tier1_df in tier1_frames:
+        if tier1_df.height == 0:
+            print(f"WARNING: {sample_name} split is empty for split date {split_date}; skipping Tier 1.")
+            continue
+        for name, meta in rules.items():
+            for side, up in (("bullish", True), ("bearish", False)):
+                sc = f"{name}|{side}"
+                _, score, veto, _ = score_side(meta[side], up, sc)
+                scored = tier1_df.with_columns([score, veto])
+                flagged, report = build_tier1_flags(scored, {side: meta[side]["exit_rules"]}, side)
+                cfg = BacktestConfig.from_exit_spec(meta[side]["exit_rules"], mode="tier1",
+                                                    bar_minutes=bar_minutes,
+                                                    stop_at_boundary=split_active)
+                coverage = score_coverage(tier1_df, meta[side])
+                for th in THRESHOLDS:
+                    episodes = extract_episodes(flagged, sc, name, side, th, bar_minutes=cfg.bar_minutes)
+                    all_episodes.extend(episodes)
+                    sig = flagged.with_columns((pl.col(sc) > th).alias("_sig"))
+                    res = run_backtest(sig, "_sig", side, cfg, veto_col=f"{sc}__veto")
+                    s = summarize(res, cfg)
+                    master_rows.append({
+                        "Sample": sample_name,
+                        "Group": meta["group"], "Indicator": name, "Side": side.capitalize(),
+                        "Threshold Bucket": f">{th}", "Total Episodes (>=30m)": len(episodes),
+                        "Avg Duration (Mins)": round(sum(e["Duration (Mins)"] for e in episodes) / len(episodes), 1) if episodes else 0.0,
+                        "Unresolved Exit Flags": len(report["unresolved"]),
+                        "Null-Fed Exit Flags": len(report["null_fed"]),
+                        "Min Score Coverage (%)": coverage,
+                        **s,
+                    })
     master_path = write_master(master_rows, out)
     ep_path = write_episodes(all_episodes, out)
 
@@ -152,6 +156,7 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
             summary_rows.append({
                 "Sample": sample_name,
                 "Side": label,
+                "Capital Allocation": "₹10,000 per side",
                 **{f"Winner {g}": (active.get(g) or "NA") for g in GROUPS},
                 "Active Groups": sum(1 for g in GROUPS if active.get(g)),
                 **s,

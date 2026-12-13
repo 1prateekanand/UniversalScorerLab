@@ -41,6 +41,8 @@ def select_winners(master: pl.DataFrame, min_trades: int = MIN_TRADES,
     volume-based rules that are only populated in 2026) from winning on a thin sample.
     """
     w = Winners()
+    if "Sample" in master.columns:
+        master = master.filter(pl.col("Sample") == "IS") if "IS" in master["Sample"].to_list() else master
     for side, bucket in (("Bullish", w.bullish), ("Bearish", w.bearish)):
         for g in GROUPS:
             sub = master.filter((pl.col("Group") == g) & (pl.col("Side") == side)

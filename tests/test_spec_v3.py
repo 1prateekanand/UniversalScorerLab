@@ -74,7 +74,7 @@ def test_end_to_end_writes_all_outputs(tmp_path: Path):
               "ensemble_trades.csv", "universalscorerlab_results.xlsx", "leaderboard.html"):
         assert (tmp_path / f).exists(), f
     m = pl.read_csv(tmp_path / "master_evaluation.csv")
-    assert m.height == 306
+    assert m.height == 612
     assert (m["Unresolved Exit Flags"] == 0).all()
     ensemble = pl.read_csv(tmp_path / "ensemble_500pt_summary.csv")
     assert ensemble.height == 4
