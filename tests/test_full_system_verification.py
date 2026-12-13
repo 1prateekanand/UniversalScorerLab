@@ -205,3 +205,16 @@ def test_D15_summary_uses_trade_tstat_not_sharpe():
     assert "Trade t-stat" in summary
     assert "Sharpe" not in summary
 
+
+def test_D16_fetch_standardization_rejects_misaligned_session_times():
+    from data_loader.fetch_hf_nifty import standardize
+    import pytest
+
+    df = pl.DataFrame({
+        "ts": [datetime(2024, 1, 1, 8, 0)],
+        "open": [100.0], "high": [101.0], "low": [99.0],
+        "close": [100.0], "volume": [1.0],
+    })
+    with pytest.raises(ValueError, match="misaligned"):
+        standardize(df)
+
