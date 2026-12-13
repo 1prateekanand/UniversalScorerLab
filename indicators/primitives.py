@@ -6,7 +6,8 @@ import polars as pl
 
 
 def ema(col: str, n: int) -> pl.Expr:
-    return pl.col(col).ewm_mean(span=n, adjust=False)
+    value = pl.col(col).ewm_mean(span=n, adjust=False)
+    return pl.when(pl.int_range(0, pl.len()) >= n - 1).then(value).otherwise(None)
 
 
 def atr(n: int = 14) -> pl.Expr:
@@ -16,14 +17,16 @@ def atr(n: int = 14) -> pl.Expr:
         (pl.col("high") - prev_close).abs(),
         (pl.col("low") - prev_close).abs(),
     )
-    return tr.ewm_mean(alpha=1 / n, adjust=False)
+    value = tr.ewm_mean(alpha=1 / n, adjust=False)
+    return pl.when(pl.int_range(0, pl.len()) >= n - 1).then(value).otherwise(None)
 
 
 def rsi(col: str = "close", n: int = 14) -> pl.Expr:
     d = pl.col(col).diff()
     up = pl.when(d > 0).then(d).otherwise(0.0).ewm_mean(alpha=1 / n, adjust=False)
     dn = pl.when(d < 0).then(-d).otherwise(0.0).ewm_mean(alpha=1 / n, adjust=False)
-    return 100 - 100 / (1 + up / dn)
+    value = 100 - 100 / (1 + up / dn)
+    return pl.when(pl.int_range(0, pl.len()) >= n).then(value).otherwise(None)
 
 
 def macd_hist(col: str = "close") -> pl.Expr:
@@ -32,7 +35,8 @@ def macd_hist(col: str = "close") -> pl.Expr:
 
 
 def roc_pct(col: str = "close", n: int = 12) -> pl.Expr:
-    return (pl.col(col) / pl.col(col).shift(n) - 1) * 100
+    value = (pl.col(col) / pl.col(col).shift(n) - 1) * 100
+    return pl.when(pl.int_range(0, pl.len()) >= n).then(value).otherwise(None)
 
 
 def bandwidth(col: str = "close", n: int = 20, k: float = 2.0) -> pl.Expr:

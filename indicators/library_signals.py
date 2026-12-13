@@ -15,9 +15,15 @@ def _loop_supertrend(h: np.ndarray, l: np.ndarray, c: np.ndarray, a: np.ndarray,
     n = len(c)
     up = (h + l) / 2 + mult * a
     dn = (h + l) / 2 - mult * a
-    direc = np.ones(n)
+    valid = np.flatnonzero(~np.isnan(a))
+    seed = int(valid[0]) if valid.size else n
+    direc = np.full(n, np.nan)
+    if seed >= n:
+        return direc, np.full(n, np.nan)
+    direc[:seed] = np.nan
+    direc[seed] = 1
     final_up, final_dn = up.copy(), dn.copy()
-    for i in range(1, n):
+    for i in range(seed + 1, n):
         if np.isnan(a[i]):
             direc[i] = direc[i - 1]
             continue

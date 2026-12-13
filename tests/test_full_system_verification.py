@@ -4,6 +4,7 @@ import polars as pl
 
 from backtester.engine import BacktestConfig, run_backtest
 from main import score_coverage
+from indicators.primitives import atr
 
 
 def _frame(ts, bars, **extra):
@@ -85,4 +86,14 @@ def test_D06_empty_coverage_is_zero():
     df = pl.DataFrame({"ts": [], "CLOSE": []})
     block = {"rules": [{"metric": "CLOSE"}]}
     assert score_coverage(df, block) == 0.0
+
+
+def test_D07_atr_output_is_null_during_warmup():
+    df = pl.DataFrame({
+        "high": [101.0] * 20,
+        "low": [99.0] * 20,
+        "close": [100.0] * 20,
+    })
+    values = df.with_columns(atr(14).alias("a"))["a"].to_list()
+    assert values[0] is None
 
