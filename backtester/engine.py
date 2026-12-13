@@ -226,10 +226,10 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
             cfg.shared_position_book[k] = side
         session_boundary = k == n - 1 or ts[k].date() != ts[k - 1].date()
         if pos is not None and (sq[k] or session_boundary):
-            if k == n - 1:
-                exit_reason = "end_of_data"
-            elif ts[k].date() != ts[k - 1].date():
+            if ts[k].date() != ts[k - 1].date():
                 exit_reason = "session_end"
+            elif k == n - 1:
+                exit_reason = "end_of_data"
             else:
                 exit_reason = "square_off"
             leg(pos, o[k] - sign * slip, ts[k], exit_reason, pos.remaining)

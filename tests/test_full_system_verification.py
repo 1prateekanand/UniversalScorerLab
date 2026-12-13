@@ -29,3 +29,16 @@ def test_D01_last_bar_signal_does_not_fill_next_session():
     res = run_backtest(df, "sig", "bullish", BacktestConfig(sizing="fixed_lot", lot_size=1, slippage_pts=0))
     assert len(res.trades) == 0
 
+
+def test_D02_closes_at_calendar_session_boundary_without_1515():
+    ts = [
+        datetime(2024, 1, 1, 9, 15),
+        datetime(2024, 1, 1, 12, 30),
+        datetime(2024, 1, 2, 9, 15),
+    ]
+    bars = [(100, 100, 100, 100), (100, 101, 100, 100), (100, 101, 99, 100)]
+    df = _frame(ts, bars, sig=[True, False, False])
+    res = run_backtest(df, "sig", "bullish", BacktestConfig(sizing="fixed_lot", lot_size=1, slippage_pts=0))
+    assert len(res.trades) == 1
+    assert res.trades[0].exit_reason == "session_end"
+
