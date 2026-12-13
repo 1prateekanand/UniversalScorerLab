@@ -4,6 +4,7 @@ import polars as pl
 
 from backtester.engine import BacktestConfig, run_backtest
 from main import score_coverage
+from rules_config.loader import load_all
 from indicators.primitives import atr
 from data_loader.loader import resample_15m
 
@@ -111,4 +112,33 @@ def test_D08_drops_three_minute_partial_window():
     })
     out = resample_15m(df)
     assert out.height == 0
+
+
+def test_D09_loader_rejects_invalid_indicator():
+    import tempfile
+    from pathlib import Path
+    import yaml
+
+    with tempfile.TemporaryDirectory() as td:
+        folder = Path(td)
+        (folder / "exit_rules.yaml").write_text(yaml.safe_dump({
+            "groups": {"Trend": {"bullish": {"exit_rules": {}}, "bearish": {"exit_rules": {}}}}
+        }), encoding="utf-8")
+        (folder / "test.yaml").write_text(yaml.safe_dump({
+            "group": "Trend",
+            "max_points": 100,
+            "indicators": {"Bad": {
+                "bullish": {"rules": [{"id": "bad", "type": "tier", "metric": "NOT_A_COLUMN", "pts": 100,
+                                      "tiers": [{"min": 1, "pts": 100}]}], "vetoes": [],
+                            "exit": {"metric": "CLOSE", "op": "<", "value": 0}},
+                "bearish": {"rules": [{"id": "bad", "type": "tier", "metric": "CLOSE", "pts": 100,
+                                      "tiers": [{"min": 1, "pts": 100}]}], "vetoes": [],
+                            "exit": {"metric": "CLOSE", "op": "<", "value": 0}},
+            }}
+        }), encoding="utf-8")
+        try:
+            load_all(folder)
+            raise AssertionError("load_all accepted invalid metric")
+        except ValueError as exc:
+            assert "Bad" in str(exc)
 
