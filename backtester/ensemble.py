@@ -5,8 +5,8 @@ Winner selection (Tier 1 master results, per group and side):
 
 Composite: Bull% = sum(winner bullish scores) / (100 * number of active groups).
 Entry at closed bar t, executed at t+1 open:
-  long:  Bull% >= TL and Bull% - Bear% >= 0.25, no bullish veto, no structural exit at t.
-  short: Bear% >= TS and Bear% - Bull% >= 0.25, no bearish veto, no structural exit at t.
+  long:  Bull% >= its gate, no bullish veto, no structural exit at t.
+  short: Bear% >= its gate, no bearish veto, no structural exit at t.
 Tier 2 exits: group D/E structural flips, decay Bull%/Bear% < 0.45, climax/target partial
 from groups B/C/E, fractal trail from LAST_SWING_LOW/HIGH, stagnation, and 15:15 square-off.
 """
@@ -16,11 +16,11 @@ import polars as pl
 
 from indicators.scorer import score_side
 from indicators.exits import build_tier1_flags
-from backtester.engine import BacktestConfig, run_backtest, Result
+from backtester.engine import BacktestConfig, run_backtest, run_shared_backtest, Result
 
 GROUPS = ["Trend", "Momentum", "Volatility", "Volume & Order Flow", "Market Structure & Price Action"]
 MIN_TRADES = 30
-TL_LONG, TS_SHORT, SPREAD, DECAY = 0.75, 0.72, 0.25, 0.45
+TL_LONG, TS_SHORT, DECAY = 0.75, 0.72, 0.45
 
 
 @dataclass
@@ -115,14 +115,15 @@ def tier2_run(df: pl.DataFrame, side: str, winners: Winners, rules: dict,
               cfg: BacktestConfig | None = None) -> Result:
     """Runs one Tier 2 side (long or short) on a frame that already has composite columns."""
     long = side == "bullish"
-    thr = TL_LONG if long else TS_SHORT
-    pct, opp = ("ENS_BULL_PCT", "ENS_BEAR_PCT") if long else ("ENS_BEAR_PCT", "ENS_BULL_PCT")
+    default_gate = TL_LONG if long else TS_SHORT
+    gate_col = "ENS_BULL_GATE" if long else "ENS_BEAR_GATE"
+    gate = pl.col(gate_col) if gate_col in df.columns else pl.lit(default_gate)
+    pct = "ENS_BULL_PCT" if long else "ENS_BEAR_PCT"
     veto = "ENS_BULL_VETO" if long else "ENS_BEAR_VETO"
     exit_col = "ENS_EXIT_LONG" if long else "ENS_EXIT_SHORT"
     part_col = "ENS_PARTIAL_LONG" if long else "ENS_PARTIAL_SHORT"
     sig = (
-        (pl.col(pct) >= thr) & ((pl.col(pct) - pl.col(opp)) >= SPREAD)
-        & (~pl.col(veto)) & (~pl.col(exit_col)).fill_null(True)
+        (pl.col(pct) >= gate) & (~pl.col(veto)) & (~pl.col(exit_col)).fill_null(True)
     )
     fr = "LAST_SWING_LOW" if long else "LAST_SWING_HIGH"
     run_df = df.with_columns(
@@ -133,3 +134,38 @@ def tier2_run(df: pl.DataFrame, side: str, winners: Winners, rules: dict,
     )
     cfg = cfg or BacktestConfig(mode="tier2")
     return run_backtest(run_df, "_ens_sig", side, cfg)
+
+
+def tier2_run_shared(df: pl.DataFrame, winners: Winners, rules: dict,
+                     cfg: BacktestConfig | None = None) -> Result:
+    """Run bullish and bearish ensemble signals on one chronological capital book."""
+    long_gate = (
+        pl.col("ENS_BULL_GATE") if "ENS_BULL_GATE" in df.columns else pl.lit(TL_LONG)
+    )
+    short_gate = (
+        pl.col("ENS_BEAR_GATE") if "ENS_BEAR_GATE" in df.columns else pl.lit(TS_SHORT)
+    )
+    df = df.with_columns(
+        pl.col("ENS_EXIT_LONG").alias("x_full_bullish"),
+        pl.col("ENS_EXIT_SHORT").alias("x_full_bearish"),
+        pl.col("ENS_PARTIAL_LONG").alias("x_partial_bullish"),
+        pl.col("ENS_PARTIAL_SHORT").alias("x_partial_bearish"),
+        pl.col("LAST_SWING_LOW").alias("fractal_stop_bullish"),
+        pl.col("LAST_SWING_HIGH").alias("fractal_stop_bearish"),
+    )
+    long_signal = (
+        (pl.col("ENS_BULL_PCT") >= long_gate)
+        & (~pl.col("ENS_BULL_VETO")) & (~pl.col("ENS_EXIT_LONG")).fill_null(True)
+    )
+    short_signal = (
+        (pl.col("ENS_BEAR_PCT") >= short_gate)
+        & (~pl.col("ENS_BEAR_VETO")) & (~pl.col("ENS_EXIT_SHORT")).fill_null(True)
+    )
+    df = df.with_columns(
+        long_signal.fill_null(False).alias("_ens_sig_bullish"),
+        short_signal.fill_null(False).alias("_ens_sig_bearish"),
+    )
+    return run_shared_backtest(
+        df, "_ens_sig_bullish", "_ens_sig_bearish",
+        cfg or BacktestConfig(mode="tier2"),
+    )

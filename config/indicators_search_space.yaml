@@ -1,0 +1,41 @@
+optimization:
+  max_trials: 1000
+  patience: 50
+  min_delta: 0.01
+  min_trades: 150
+  max_dd_cap: 35.0
+  prior_strength: 30.0
+  local_polish_fraction: 0.10
+regimes:
+  adx_trending: 25.0
+  chop_sideways: 61.8
+  atr_percentile: 0.75
+  atr_percentile_window: 750
+indicators:
+  RSI:
+    bullish:
+      oversold: {min: 20.0, max: 40.0, step: 1.0}
+      overbought: {min: 60.0, max: 80.0, step: 1.0}
+    bearish:
+      oversold: {min: 20.0, max: 40.0, step: 1.0}
+      overbought: {min: 60.0, max: 80.0, step: 1.0}
+  ADX:
+    bullish:
+      cutoff: {min: 15.0, max: 35.0, step: 1.0}
+    bearish:
+      cutoff: {min: 15.0, max: 35.0, step: 1.0}
+  EMA:
+    bullish:
+      fast_lookback: {min: 5, max: 30, step: 1}
+      slow_lookback: {min: 20, max: 100, step: 5}
+    bearish:
+      fast_lookback: {min: 5, max: 30, step: 1}
+      slow_lookback: {min: 20, max: 100, step: 5}
+  CMF:
+    bullish:
+      threshold: {min: 0.05, max: 0.35, step: 0.01}
+    bearish:
+      threshold: {min: -0.35, max: -0.05, step: 0.01}
+  exits:
+    initial_stop_atr: {min: 1.0, max: 3.0, step: 0.25}
+    trail_atr: {min: 0.25, max: 2.0, step: 0.25}

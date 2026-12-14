@@ -28,7 +28,6 @@ class BacktestConfig:
     cost_per_trade: float | None = None   # deprecated: flat fallback only when explicitly passed
     min_atr: float = 0.5
     max_qty: int | None = None
-    shared_position_book: dict = field(default_factory=dict)
     stop_at_boundary: bool = False
     square_off: time = time(15, 15)
     no_entry_from: time = time(14, 45)
@@ -117,10 +116,34 @@ class Result:
 
 def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConfig,
                  veto_col: str | None = None) -> Result:
-    """df: closed-bar frame with ts, open, high, low, close, atr14 and optional
-    x_full, x_partial, x_tighten (bool) and fractal_stop (price) columns."""
+    return _run_backtest(df, {side: signal_col}, cfg, {side: veto_col})
+
+
+def run_shared_backtest(
+    df: pl.DataFrame,
+    long_signal_col: str,
+    short_signal_col: str,
+    cfg: BacktestConfig,
+    long_veto_col: str | None = None,
+    short_veto_col: str | None = None,
+) -> Result:
+    """Run both directions chronologically with one position and one capital book."""
+    return _run_backtest(
+        df,
+        {"bullish": long_signal_col, "bearish": short_signal_col},
+        cfg,
+        {"bullish": long_veto_col, "bearish": short_veto_col},
+    )
+
+
+def _run_backtest(
+    df: pl.DataFrame,
+    signal_cols: dict[str, str],
+    cfg: BacktestConfig,
+    veto_cols: dict[str, str | None],
+) -> Result:
+    """Run one or both directions through a shared chronological position book."""
     n = df.height
-    sign = 1 if side == "bullish" else -1
     slip = cfg.slippage_pts
 
     def col(name, default):
@@ -129,12 +152,20 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
     ts = df["ts"].to_list()
     o, h, l, c = (df[k].to_list() for k in ("open", "high", "low", "close"))
     atr = col("atr14", None)
-    sig = [bool(x) for x in col(signal_col, False)]
-    veto = [bool(x) for x in (df[veto_col].fill_null(False).to_list() if veto_col else [False] * n)]
-    xf = [bool(x) for x in col("x_full", False)]
-    xp = [bool(x) for x in col("x_partial", False)]
-    xt = [bool(x) for x in col("x_tighten", False)]
-    fs = col("fractal_stop", None)
+    signals = {s: [bool(x) for x in col(name, False)] for s, name in signal_cols.items()}
+    vetoes = {
+        s: df[name].fill_null(False).to_list() if name else [False] * n
+        for s, name in veto_cols.items()
+    }
+
+    def side_values(name: str, side: str, default):
+        column = f"{name}_{side}"
+        return col(column, default) if column in df.columns else col(name, default)
+
+    xf = {s: [bool(x) for x in side_values("x_full", s, False)] for s in signal_cols}
+    xp = {s: [bool(x) for x in side_values("x_partial", s, False)] for s in signal_cols}
+    xt = {s: [bool(x) for x in side_values("x_tighten", s, False)] for s in signal_cols}
+    fs = {s: side_values("fractal_stop", s, None) for s in signal_cols}
     times = [t.time() for t in ts]
     sq = [t >= cfg.square_off for t in times]
     late = [t >= cfg.no_entry_from for t in times]
@@ -165,6 +196,7 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
 
     def leg(p: _Pos, price: float, when, reason: str, frac: float) -> None:
         nonlocal bal
+        sign = 1 if p.side == "bullish" else -1
         pts = (price - p.entry) * sign
         pnl = pts * p.qty * frac - trade_cost(p.qty, frac)
         bal += pnl
@@ -174,6 +206,7 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
             trades.append(_finalize(p, cfg))
 
     def stop_check(p: _Pos, k: int) -> bool:
+        sign = 1 if p.side == "bullish" else -1
         gap = (o[k] <= p.stop) if sign == 1 else (o[k] >= p.stop)
         touch = (l[k] <= p.stop) if sign == 1 else (h[k] >= p.stop)
         if not (gap or touch):
@@ -184,6 +217,7 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
         return True
 
     def update(p: _Pos, k: int) -> None:
+        sign = 1 if p.side == "bullish" else -1
         fav = (h[k] - p.entry) if sign == 1 else (p.entry - l[k])
         p.mfe = max(p.mfe, fav)
         if k - p.i < win:
@@ -228,15 +262,13 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
 
     for k in range(1, n):
         t = k - 1
+        sign = 1 if pos is None or pos.side == "bullish" else -1
         a_t = atr[t]
         if a_t is not None and not math.isnan(a_t):
             a_t = max(float(a_t), cfg.min_atr)
         closed = False
         if pos is not None:
             pos.atr_now = a_t if a_t is not None else pos.atr
-        # Mark the shared position book for every bar held by this run.
-        if pos is not None:
-            cfg.shared_position_book[k] = side
         session_boundary = (k == n - 1 and not cfg.stop_at_boundary) or ts[k].date() != ts[k - 1].date()
         if pos is not None and (sq[k] or session_boundary):
             if ts[k].date() != ts[k - 1].date():
@@ -247,7 +279,6 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
                 exit_reason = "square_off"
             leg(pos, o[k] - sign * slip, ts[k], exit_reason, pos.remaining)
             pos, closed = None, True
-            cfg.shared_position_book.pop(k, None)
         elif pos is not None:
             if stop_check(pos, k):
                 pos, closed = None, True
@@ -255,7 +286,7 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
             elif pos.i < k:
                 reason = None
                 stagnant = tier2 and (k - pos.i) >= cfg.stagnation_bars and pos.mfe < cfg.stagnation_mfe_atr * pos.atr
-                if xf[t]:
+                if xf[pos.side][t]:
                     reason = "structural"
                 elif stagnant:
                     reason = "stagnation"
@@ -264,7 +295,7 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
                 if reason:
                     leg(pos, o[k] - sign * slip, ts[k], reason, pos.remaining)
                     pos, closed = None, True
-                elif (xp[t] or (tier2 and pos.mfe >= cfg.partial_atr * pos.atr)) and not pos.partial_done and cfg.partial_pct > 0:
+                elif (xp[pos.side][t] or (tier2 and pos.mfe >= cfg.partial_atr * pos.atr)) and not pos.partial_done and cfg.partial_pct > 0:
                     pos.partial_done = True
                     if pos.qty < 2:
                         # 1-lot guard: cannot split. Move to break-even and tighten the trail to
@@ -279,15 +310,18 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
                     if be_new != pos.stop:
                         pos.stop, pos.stop_kind, pos.ratchet_armed = be_new, "breakeven", True
             if pos is not None:
-                xt_now[0], fs_now[0] = xt[t], fs[t]
+                xt_now[0], fs_now[0] = xt[pos.side][t], fs[pos.side][t]
                 update(pos, k)
-        # new entry: signal on closed bar t, filled at open k, never on an exit bar
-        owner = cfg.shared_position_book.get(k)
-        shared_free = owner is None or owner == side
-        if pos is None and shared_free and not closed and sig[t] and not veto[t] and not sq[k] \
-                and entry_allowed(k) \
-                and t > cool and a_t is not None and not math.isnan(a_t) and bal > 0 \
-                and ts[k].date() == ts[t].date():
+        # A simultaneous long/short trigger is ambiguous; reject it instead of privileging iteration order.
+        eligible = [
+            s for s in signal_cols
+            if signals[s][t] and not vetoes[s][t] and not sq[k] and entry_allowed(k)
+            and t > cool and a_t is not None and not math.isnan(a_t) and bal > 0
+            and ts[k].date() == ts[t].date()
+        ]
+        if pos is None and not closed and len(eligible) == 1:
+            side = eligible[0]
+            sign = 1 if side == "bullish" else -1
             if cfg.sizing == "fixed_lot":
                 qty = cfg.lot_size * cfg.lots
             else:  # risk_pct: equity * risk / (1.0 * ATR), sized at bar t+1 from bar t data
@@ -302,13 +336,11 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
                 pos = None  # too small to trade at this equity: skip the signal
             else:
                 pos.atr_now = a_t
-                cfg.shared_position_book[k] = side
                 if stop_check(pos, k):
                     pos = None
                     cool = k + cfg.cooldown_bars
-                    cfg.shared_position_book.pop(k, None)
                 else:
-                    xt_now[0], fs_now[0] = xt[t], None
+                    xt_now[0], fs_now[0] = xt[side][t], None
                     update(pos, k)
         if pos is None and bal <= 0:
             closed = True
@@ -317,13 +349,12 @@ def run_backtest(df: pl.DataFrame, signal_col: str, side: str, cfg: BacktestConf
     if pos is not None:
         if cfg.stop_at_boundary:
             trades.append(Trade(
-                side=side, entry_ts=pos.ts, entry=pos.entry,
+                side=pos.side, entry_ts=pos.ts, entry=pos.entry,
                 exit_reason="open_at_boundary", realized_pts=0.0, pnl=0.0,
                 mfe_pts=pos.mfe, mfe60_pts=pos.mfe60, saved_pts=0.0,
                 events=list(pos.events), legs=list(pos.legs),
                 qty=pos.qty, status="open_at_boundary",
             ))
-            cfg.shared_position_book.pop(n - 1, None)
         else:
             leg(pos, c[-1], ts[-1], "end_of_data", pos.remaining)
     res.final_balance = bal
@@ -348,7 +379,7 @@ EXIT_LABELS = {
     "initial_stop": "Initial Stop", "trailing_stop": "Trailing Stop",
     "climax_partial": "Climax/Target Partial", "structural": "Structural Flip",
     "stagnation": "Stagnation", "max_hold": "Max Hold", "square_off": "15:15 Square-Off",
-    "end_of_data": "End of Data",
+    "session_end": "Session End", "end_of_data": "End of Data",
     "climax_tightened_1lot": "Climax/Target Tightened Trail (1-Lot)",
 }
 

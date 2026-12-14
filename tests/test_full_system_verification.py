@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 import polars as pl
 
-from backtester.engine import BacktestConfig, run_backtest
+from backtester.engine import BacktestConfig, run_backtest, run_shared_backtest, summarize
 from main import score_coverage
 from rules_config.loader import load_all
 from indicators.primitives import atr
@@ -46,6 +46,7 @@ def test_D02_closes_at_calendar_session_boundary_without_1515():
     res = run_backtest(df, "sig", "bullish", BacktestConfig(sizing="fixed_lot", lot_size=1, slippage_pts=0))
     assert len(res.trades) == 1
     assert res.trades[0].exit_reason == "session_end"
+    assert "Trade Count" in summarize(res, BacktestConfig(sizing="fixed_lot", lot_size=1, slippage_pts=0))
 
 
 def test_D03_cost_scales_with_quantity():
@@ -79,10 +80,22 @@ def test_D05_long_and_short_use_one_shared_position_book():
     df = _frame(ts, bars, long=[True, False, False, False, False, False],
                 short=[False, False, True, False, False, False])
     cfg = BacktestConfig(sizing="fixed_lot", lot_size=1, slippage_pts=0)
-    long_res = run_backtest(df, "long", "bullish", cfg)
-    short_res = run_backtest(df, "short", "bearish", cfg)
-    assert len(long_res.trades) == 1
-    assert len(short_res.trades) == 0
+    res = run_shared_backtest(df, "long", "short", cfg)
+    assert len(res.trades) == 1
+    assert res.trades[0].side == "bullish"
+
+
+def test_R1_shared_book_blocks_opposite_side_symmetrically():
+    ts = [datetime(2024, 1, 1, 9, 15) + timedelta(minutes=15 * i) for i in range(5)]
+    bars = [(100, 100, 100, 100)] * 5
+    df = _frame(ts, bars, long=[False, False, True, False, False],
+                short=[True, False, False, False, False])
+    res = run_shared_backtest(
+        df, "long", "short",
+        BacktestConfig(sizing="fixed_lot", lot_size=1, slippage_pts=0),
+    )
+    assert len(res.trades) == 1
+    assert res.trades[0].side == "bearish"
 
 
 def test_D06_empty_coverage_is_zero():

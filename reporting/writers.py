@@ -89,3 +89,52 @@ def write_ensemble(summary_rows: list[dict], trade_rows: list[dict], out_dir: Pa
     s.select([c for c in ENSEMBLE_SUMMARY_COLUMNS if c in s.columns]).write_csv(sp)
     t.select([c for c in ENSEMBLE_TRADE_COLUMNS if c in t.columns]).write_csv(tp)
     return sp, tp
+
+
+def write_oos_group_leaderboard(master_path: Path, out_dir: Path) -> Path:
+    master = pl.read_csv(master_path)
+    if "Sample" not in master.columns:
+        raise ValueError("master evaluation data is missing the Sample column")
+    oos = master.filter(pl.col("Sample") == "OOS")
+    path = out_dir / "oos_group_leaderboard.csv"
+    if oos.is_empty():
+        oos.head(0).write_csv(path)
+        return path
+    order = ["Profit Factor", "Expectancy (Pts/Trade)", "Trade t-stat"]
+    order = [c for c in order if c in oos.columns]
+    oos.sort(["Group", "Side", *order], descending=[False, False, *([True] * len(order))],
+             nulls_last=True).unique(["Group", "Side"], keep="first", maintain_order=True).write_csv(path)
+    return path
+
+
+def write_final_audit_signoff(summary_path: Path, out_dir: Path) -> Path:
+    summary = pl.read_csv(summary_path)
+    rows = summary.select(
+        [c for c in ("Sample", "Side", "Capital Allocation", "Trade Count", "Net Return (%)",
+                     "Profit Factor", "Validation Status") if c in summary.columns]
+    ).to_dicts()
+    lines = [
+        "# Final Audit Sign-Off",
+        "",
+        "Generated from the current local pipeline outputs.",
+        "",
+        "The Tier 2 ensemble uses a single chronological book and a shared initial capital allocation.",
+        "Optimization and walk-forward parameter selection must use fit/validation samples only;",
+        "the final held-out OOS sample is for frozen verification.",
+        "",
+        "| Sample | Side | Capital | Trades | Net Return (%) | Profit Factor | Validation |",
+        "|---|---|---|---:|---:|---:|---|",
+    ]
+    for row in rows:
+        lines.append(
+            "| {Sample} | {Side} | {Capital Allocation} | {Trade Count} | {Net Return (%)} | "
+            "{Profit Factor} | {Validation Status} |".format(
+                **{k: row.get(k, "") for k in (
+                    "Sample", "Side", "Capital Allocation", "Trade Count",
+                    "Net Return (%)", "Profit Factor", "Validation Status",
+                )}
+            )
+        )
+    path = out_dir / "FINAL_AUDIT_SIGNOFF.md"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path

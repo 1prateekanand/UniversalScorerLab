@@ -22,8 +22,11 @@ from indicators.exits import build_tier1_flags
 from rules_config.loader import load_all
 from backtester.engine import BacktestConfig, run_backtest, summarize, EXIT_LABELS
 from backtester.episodes import extract_episodes, THRESHOLDS
-from backtester.ensemble import select_winners, add_composite, tier2_run, GROUPS
-from reporting.writers import write_master, write_episodes, write_excel, write_ensemble
+from backtester.ensemble import select_winners, add_composite, tier2_run_shared, GROUPS
+from reporting.writers import (
+    write_master, write_episodes, write_excel, write_ensemble,
+    write_oos_group_leaderboard, write_final_audit_signoff,
+)
 from dashboard.summary import render_leaderboard
 
 
@@ -66,6 +69,23 @@ def score_coverage(df: pl.DataFrame, block: dict) -> float:
     return round(min(shares), 2) if shares else 0.0
 
 
+def bar_minutes_from_interval(every: str) -> int:
+    value = every.strip().lower()
+    if not value.endswith("m") or not value[:-1].isdigit() or int(value[:-1]) <= 0:
+        raise ValueError(f"invalid --every interval: {every}")
+    return int(value[:-1])
+
+
+def make_backtest_config(every: str, mode: str = "tier1", exit_spec: dict | None = None,
+                         **options) -> BacktestConfig:
+    minutes = bar_minutes_from_interval(every)
+    if exit_spec is not None:
+        return BacktestConfig.from_exit_spec(
+            exit_spec, mode=mode, bar_minutes=minutes, **options
+        )
+    return BacktestConfig(mode=mode, bar_minutes=minutes, **options)
+
+
 def write_coverage(report: dict, out: Path) -> None:
     """Logs and saves per-year volume coverage (the spec's >= 80% guard for volume groups)."""
     cov = report["per_year_volume_coverage"]
@@ -78,9 +98,7 @@ def write_coverage(report: dict, out: Path) -> None:
 def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
         source: str = "auto", split_date: str = "2023-01-01") -> None:
     out.mkdir(parents=True, exist_ok=True)
-    bar_minutes = int(every.lower().removesuffix("m"))
-    if bar_minutes <= 0:
-        raise ValueError(f"invalid --every interval: {every}")
+    bar_minutes = bar_minutes_from_interval(every)
     base, coverage = build_from_nifty_1min(nifty_zip, every=every, source=source)
     df = compute_all(base)
     write_coverage(coverage, out)
@@ -111,9 +129,10 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
                 _, score, veto, _ = score_side(meta[side], up, sc)
                 scored = tier1_df.with_columns([score, veto])
                 flagged, report = build_tier1_flags(scored, {side: meta[side]["exit_rules"]}, side)
-                cfg = BacktestConfig.from_exit_spec(meta[side]["exit_rules"], mode="tier1",
-                                                    bar_minutes=bar_minutes,
-                                                    stop_at_boundary=split_active)
+                cfg = make_backtest_config(
+                    every, mode="tier1", exit_spec=meta[side]["exit_rules"],
+                    stop_at_boundary=split_active,
+                )
                 coverage = score_coverage(tier1_df, meta[side])
                 for th in THRESHOLDS:
                     episodes = extract_episodes(flagged, sc, name, side, th, bar_minutes=cfg.bar_minutes)
@@ -145,36 +164,42 @@ def run(nifty_zip: str, out: Path, every: str = "15m", strict_mode: bool = True,
     else:
         sample_frames = [("Full", df)]
     for sample_name, sample_df in sample_frames:
-        comp_df, info = add_composite(sample_df, winners, rules)
-        tier2_cfg = BacktestConfig(mode="tier2", bar_minutes=bar_minutes,
-                                   stagnation_bars=max(1, 60 // bar_minutes),
-                                   stop_at_boundary=split_active)
-        for side, label in (("bullish", "Long"), ("bearish", "Short")):
-            res = tier2_run(comp_df, side, winners, rules, tier2_cfg)
-            s = summarize(res, tier2_cfg)
-            active = winners.bullish if side == "bullish" else winners.bearish
-            summary_rows.append({
+        comp_df, _ = add_composite(sample_df, winners, rules)
+        tier2_cfg = make_backtest_config(
+            every, mode="tier2",
+            stagnation_bars=max(1, 60 // bar_minutes),
+            stop_at_boundary=split_active,
+        )
+        res = tier2_run_shared(comp_df, winners, rules, tier2_cfg)
+        summary_rows.append({
+            "Sample": sample_name,
+            "Side": "Shared",
+            "Capital Allocation": "₹10,000 total shared book",
+            **{f"Winner {g}": f"L:{winners.bullish.get(g) or 'NA'} / S:{winners.bearish.get(g) or 'NA'}"
+               for g in GROUPS},
+            "Active Groups": sum(
+                1 for group in GROUPS
+                if winners.bullish.get(group) or winners.bearish.get(group)
+            ),
+            **summarize(res, tier2_cfg),
+            "Validation Status": "unvalidated_defaults",
+        })
+        for i, t in enumerate(res.trades, 1):
+            trade_rows.append({
                 "Sample": sample_name,
-                "Side": label,
-                "Capital Allocation": "₹10,000 per side",
-                **{f"Winner {g}": (active.get(g) or "NA") for g in GROUPS},
-                "Active Groups": sum(1 for g in GROUPS if active.get(g)),
-                **s,
-                "Validation Status": "unvalidated_defaults",
+                "Trade ID": f"{sample_name[0]}{i:05d}",
+                "Side": "Long" if t.side == "bullish" else "Short",
+                "Entry Time": str(t.entry_ts),
+                "Entry Price": round(t.entry, 2), "Exit Reason": t.exit_reason,
+                "Realized Points": round(t.realized_pts, 2), "PnL (₹)": round(t.pnl, 2),
+                "MFE (Pts)": round(t.mfe_pts, 2), "MFE 60m (Pts)": round(t.mfe60_pts, 2),
+                "Saved (Pts)": round(t.saved_pts, 2),
+                "Events": "; ".join(e[0] for e in t.events),
+                "Status": t.status,
             })
-            for i, t in enumerate(res.trades, 1):
-                trade_rows.append({
-                    "Sample": sample_name,
-                    "Trade ID": f"{sample_name[0]}{label[0]}{i:05d}",
-                    "Side": label, "Entry Time": str(t.entry_ts),
-                    "Entry Price": round(t.entry, 2), "Exit Reason": t.exit_reason,
-                    "Realized Points": round(t.realized_pts, 2), "PnL (₹)": round(t.pnl, 2),
-                    "MFE (Pts)": round(t.mfe_pts, 2), "MFE 60m (Pts)": round(t.mfe60_pts, 2),
-                    "Saved (Pts)": round(t.saved_pts, 2),
-                    "Events": "; ".join(e[0] for e in t.events),
-                    "Status": t.status,
-                })
     sum_path, trades_path = write_ensemble(summary_rows, trade_rows, out)
+    write_oos_group_leaderboard(master_path, out)
+    write_final_audit_signoff(sum_path, out)
     write_excel([master_path, ep_path, sum_path, trades_path], out)
     render_leaderboard(master_path, out / "leaderboard.html")
     print(f"Tier 1: {len(master_rows)} backtests. Tier 2 winners: "

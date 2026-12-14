@@ -36,19 +36,12 @@ Pipeline options:
 - `min_atr` is configured in `BacktestConfig` (`0.5` points by default) to floor ATR sizing and stop distances.
 
 ## Known issues (read before trusting results)
-- **P&L sizing is not realistic yet.** Every trade uses 1 lot (75 units) regardless of the ₹10,000
-  balance, and margin is not modelled. At spot prices of roughly 10,000-25,000 one lot is far larger
-  than the account, so the reported net returns (for example 1,866%) are not meaningful. Fix this before
-  using any return figures: size by balance and margin, or report points only.
-- Trade stats on 2017-2025 are price-only, because volume-based indicators are NaN there.
+- **P&L sizing remains approximate.** Risk-percent sizing does not model futures margin or historical lot sizes.
+- Results depend on the local data file and parameter defaults; inspect coverage and validation status.
 
-## Status (v4)
-**Blocked: volume data.** The Hugging Face dataset could not be downloaded. huggingface.co is blocked
-by this sandbox's network policy (HTTP 403). The dataset repo ID was also not confirmed, so `--repo`
-is required. Until the file exists, Group D (volume) still has no coverage (0% for 2017-2025 in the zip).
-To finish: (a) allow huggingface.co in claude.ai Settings > Capabilities and tell me the repo ID, or
-(b) drop a standardized file at `data/nifty_1min_ohlcv_2015_2026.parquet` (columns ts, open, high, low, close, volume).
-Then run `python main.py --source parquet --out output`.
+## Status (v2 architecture)
+The local merged NIFTY volume Parquet is used when present. Its 2017-2025 volume coverage and 2026 partial
+coverage are printed at run time and written to `data_coverage.csv`.
 
 What works now:
 - **Loader:** `data_loader/fetch_hf_nifty.py` (download + standardize to IST, dedupe, Parquet).
@@ -60,9 +53,9 @@ What works now:
 - **Pure points:** Cumulative Net Points and Max Drawdown (Pts) in every sheet, alongside ₹ balance and Max DD (%).
 - **Saved Drawdown:** counterfactual. A trade that armed a ratchet and exited beyond the initial stop
   saves max(0, realized + entry ATR) points per unit. It sums per-unit points, not rupees.
-- **Results on the 2017-2026 zip** (Group D has no winner, so the composite is 400, not 500):
-  long net -53% (profit factor 0.20); short net -17% (profit factor 0.71); max DD 96%; minimum balance ₹367.
-  Both sides lose money. The ensemble is not yet a profitable system.
+- Tier 2 evaluates the five groups and routes Long/Short signals into one shared chronological position book.
+- Split runs write per-indicator IS/OOS rows to `master_evaluation.csv`; the leaderboard and audit sign-off
+  are generated next to the run outputs.
 
 Known limits:
 - Gap-through fills can lose more than 2% of equity (for example, a 2-ATR gap costs 4%).
@@ -70,7 +63,7 @@ Known limits:
 - Not implemented: `rel_to` veto key (ignored). `Trade t-stat` is per trade (mu/sigma * sqrt(n)); it is not an annualised Sharpe ratio.
 
 ## Tests
-`python -m pytest -q tests` (25 pass, 1 skipped until the Parquet file exists; about 30 s).
+`python -m pytest -q tests`.
 
 ## Exit architecture (Two-Tier)
 Tier 1 (isolated indicator): initial ATR(14) stop + the indicator's own group exit spec from
@@ -80,7 +73,7 @@ group partial (50%, once per trade), group structural exit, and 15:15 square-off
 Tier 2 (5-group ensemble): `BacktestConfig(mode="tier2")` adds the runner trail at 0.75 ATR after a
 partial, a fractal trail (tighter of Chandelier and fractal, 0.2 ATR buffer), a 6-bar stagnation stop
 (exit if MFE < 0.5 ATR), and structural exits fed by ensemble flags (`x_full`, `x_partial` columns).
-The ensemble combiner itself is not wired into `main.py` yet, so Tier 2 is engine-ready but not run.
+Both directions are evaluated bar-by-bar against one capital book; an open trade blocks the opposite side.
 
 Timing: signals on closed bar t execute at bar t+1 open. Stops and trails are intrabar
 from t+1 onward and use ATR(14) from bar t. Entries are never on an exit bar.
@@ -99,13 +92,23 @@ Bars: scoring and execution run on 15-minute closed bars (`--every 15m`, the def
 Use `--every 1m` for the old 1-minute behaviour.
 
 ## Assumptions to confirm
-- **Capital scope:** Long and Short ensemble sides are evaluated independently with an allocation of
-  ₹10,000 per side. P&L and balances are not a shared portfolio book.
+- **Capital scope:** Tier 2 Long and Short signals execute bar-by-bar on one mutually exclusive book
+  with ₹10,000 total initial capital. Tier 1 indicator backtests remain isolated diagnostics.
+- `ensemble_500pt_summary.csv` reports the shared-book capital allocation; `oos_group_leaderboard.csv`
+  and `FINAL_AUDIT_SIGNOFF.md` are generated alongside the evaluation outputs.
 - Parameter sensitivity is not validated by default. Summary headers include `Validation Status: unvalidated_defaults`
   until thresholds and sizing parameters are sensitivity-tested.
 - Trade sizing: 1 lot of NIFTY futures (`lot_size=75` in `BacktestConfig`). Lot size has changed
   over 2016-2026, so set it per period if you need exact rupee P&L.
 - Costs are a flat ₹60 per round trip (approximation). Replace with the exact STT/exchange/GST
-  schedule for futures.
+  schedule for futures when using the deprecated `cost_per_trade` compatibility option.
 - Holding credit looks back 8 bars excluding the current bar, so the trigger bar earns trigger points only.
 - Options-feed fields are forward-filled, never back-filled, to avoid look-ahead.
+
+## Walk-forward optimization
+`backtester.walk_forward.generate_rolling_folds` builds rolling fit/validation/test samples separated
+by purge gaps and excludes dates from 2023 onward by default. `optimization.optuna_tuner` provides the
+two-stage TPE tuner and patience stopper; `optimization.sffs_combiner` performs correlation-filtered
+subset search. `optimization.walk_forward_search.run_purged_search` passes only the relevant slice to
+each stage and uses `storage.store.SQLiteStore` to checkpoint subsets and fold metrics. SQLite runs
+persist a `config_used.yaml` and can be reopened by `run_id`.

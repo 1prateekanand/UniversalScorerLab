@@ -71,14 +71,16 @@ def test_strict_check_reports_missing_metric():
 def test_end_to_end_writes_all_outputs(tmp_path: Path):
     run_main("data/nifty_1min_2017_2026.zip", tmp_path, "15m", strict_mode=True)
     for f in ("master_evaluation.csv", "episode_audit_log.csv", "ensemble_500pt_summary.csv",
-              "ensemble_trades.csv", "universalscorerlab_results.xlsx", "leaderboard.html"):
+              "ensemble_trades.csv", "universalscorerlab_results.xlsx", "leaderboard.html",
+              "oos_group_leaderboard.csv", "FINAL_AUDIT_SIGNOFF.md"):
         assert (tmp_path / f).exists(), f
     m = pl.read_csv(tmp_path / "master_evaluation.csv")
     assert m.height == 612
     assert (m["Unresolved Exit Flags"] == 0).all()
     ensemble = pl.read_csv(tmp_path / "ensemble_500pt_summary.csv")
-    assert ensemble.height == 4
+    assert ensemble.height == 2
     assert set(ensemble["Sample"].to_list()) == {"IS", "OOS"}
+    assert set(ensemble["Side"].to_list()) == {"Shared"}
 
 
 def _bars_frame(closes, atr=1.0):

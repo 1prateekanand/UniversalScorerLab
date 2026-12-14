@@ -3,17 +3,17 @@ from datetime import datetime, timedelta
 import polars as pl
 import pytest
 
-from backtester.engine import BacktestConfig, Result, Trade, summarize, run_backtest
+from backtester.engine import BacktestConfig, Result, Trade, summarize, run_backtest, run_shared_backtest
 from data_loader.loader import resample_15m, resample_frame
 from indicators.primitives import atr
 from indicators.scorer import score_side
-from main import score_coverage
+from main import score_coverage, make_backtest_config
 from reporting.writers import write_ensemble
 
 
-def _frame(ts, bars, sig=None):
+def _frame(ts, bars, sig=None, **extra):
     n = len(bars)
-    return pl.DataFrame({
+    df = pl.DataFrame({
         "ts": ts,
         "session": [t.strftime("%Y-%m-%d") for t in ts],
         "open": [b[0] for b in bars],
@@ -23,6 +23,7 @@ def _frame(ts, bars, sig=None):
         "atr14": [1.0] * n,
         "sig": sig or ([False] * n),
     })
+    return df.with_columns([pl.Series(name, values) for name, values in extra.items()])
 
 
 def test_signoff_D01_mid_session_fill_and_1515_block():
@@ -34,6 +35,19 @@ def test_signoff_D01_mid_session_fill_and_1515_block():
                        BacktestConfig(sizing="fixed_lot", lot_size=1, slippage_pts=0))
     assert res.trades[0].entry_ts == ts[1]
     assert len(res.trades) == 1
+
+
+def test_R1_shared_execution_is_symmetric():
+    ts = [datetime(2024, 1, 1, 9, 15) + timedelta(minutes=15 * i) for i in range(5)]
+    df = _frame(ts, [(100, 100, 100, 100)] * 5,
+                long=[False, False, True, False, False],
+                short=[True, False, False, False, False])
+    result = run_shared_backtest(
+        df, "long", "short",
+        BacktestConfig(sizing="fixed_lot", lot_size=1, slippage_pts=0),
+    )
+    assert len(result.trades) == 1
+    assert result.trades[0].side == "bearish"
 
 
 def test_signoff_D06_nonempty_coverage_is_50():
@@ -87,9 +101,10 @@ def test_signoff_D14_5m_resampler_and_config_propagation():
     out = resample_frame(df, every="5m")
     assert out.height == 1
     assert out["minute_count"][0] == 5
-    cfg = BacktestConfig(bar_minutes=5, mfe_window_minutes=60)
-    assert cfg.bar_minutes == 5
-    assert 60 // cfg.bar_minutes == 12
+    for mode in ("tier1", "tier2"):
+        cfg = make_backtest_config("5m", mode=mode, mfe_window_minutes=60)
+        assert cfg.bar_minutes == 5
+        assert 60 // cfg.bar_minutes == 12
 
 
 def test_signoff_D15_trade_tstat_formula():
