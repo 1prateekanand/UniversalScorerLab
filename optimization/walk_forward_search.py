@@ -64,6 +64,14 @@ def run_purged_search(
             })
             continue
         if selection is not None:
+            validation_metrics = store.get_fold_metrics(
+                run_id, fold.fold_id, "validation"
+            )
+            if validation_metrics is None:
+                store.log_fold_metrics(
+                    run_id, fold.fold_id, "validation",
+                    selection.validation_metrics,
+                )
             test_metrics = evaluate_test(test, selection)
             store.log_fold_metrics(run_id, fold.fold_id, "test", test_metrics)
             outputs.append({

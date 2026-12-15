@@ -112,18 +112,21 @@ def add_composite(df: pl.DataFrame, winners: Winners, rules: dict) -> tuple[pl.D
 
 
 def tier2_run(df: pl.DataFrame, side: str, winners: Winners, rules: dict,
-              cfg: BacktestConfig | None = None) -> Result:
+              cfg: BacktestConfig | None = None, spread_filter: float = 0.25) -> Result:
     """Runs one Tier 2 side (long or short) on a frame that already has composite columns."""
     long = side == "bullish"
     default_gate = TL_LONG if long else TS_SHORT
     gate_col = "ENS_BULL_GATE" if long else "ENS_BEAR_GATE"
     gate = pl.col(gate_col) if gate_col in df.columns else pl.lit(default_gate)
     pct = "ENS_BULL_PCT" if long else "ENS_BEAR_PCT"
+    other_pct = "ENS_BEAR_PCT" if long else "ENS_BULL_PCT"
     veto = "ENS_BULL_VETO" if long else "ENS_BEAR_VETO"
     exit_col = "ENS_EXIT_LONG" if long else "ENS_EXIT_SHORT"
     part_col = "ENS_PARTIAL_LONG" if long else "ENS_PARTIAL_SHORT"
     sig = (
-        (pl.col(pct) >= gate) & (~pl.col(veto)) & (~pl.col(exit_col)).fill_null(True)
+        (pl.col(pct) >= gate)
+        & ((pl.col(pct) - pl.col(other_pct)) >= spread_filter)
+        & (~pl.col(veto)) & (~pl.col(exit_col)).fill_null(True)
     )
     fr = "LAST_SWING_LOW" if long else "LAST_SWING_HIGH"
     run_df = df.with_columns(
@@ -137,7 +140,7 @@ def tier2_run(df: pl.DataFrame, side: str, winners: Winners, rules: dict,
 
 
 def tier2_run_shared(df: pl.DataFrame, winners: Winners, rules: dict,
-                     cfg: BacktestConfig | None = None) -> Result:
+                     cfg: BacktestConfig | None = None, spread_filter: float = 0.25) -> Result:
     """Run bullish and bearish ensemble signals on one chronological capital book."""
     long_gate = (
         pl.col("ENS_BULL_GATE") if "ENS_BULL_GATE" in df.columns else pl.lit(TL_LONG)
@@ -155,10 +158,12 @@ def tier2_run_shared(df: pl.DataFrame, winners: Winners, rules: dict,
     )
     long_signal = (
         (pl.col("ENS_BULL_PCT") >= long_gate)
+        & ((pl.col("ENS_BULL_PCT") - pl.col("ENS_BEAR_PCT")) >= spread_filter)
         & (~pl.col("ENS_BULL_VETO")) & (~pl.col("ENS_EXIT_LONG")).fill_null(True)
     )
     short_signal = (
         (pl.col("ENS_BEAR_PCT") >= short_gate)
+        & ((pl.col("ENS_BEAR_PCT") - pl.col("ENS_BULL_PCT")) >= spread_filter)
         & (~pl.col("ENS_BEAR_VETO")) & (~pl.col("ENS_EXIT_SHORT")).fill_null(True)
     )
     df = df.with_columns(

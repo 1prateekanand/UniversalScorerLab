@@ -157,14 +157,14 @@ indicators:
   Fibonacci Retracement:
     bullish:
       rules:
-        - {id: golden_zone, type: tier, metric: FIB_RETRACE_PCT, pts: 40, tiers: [{min: 0.5, pts: 40}, {min: 0.382, pts: 30}, {min: 0.236, pts: 12}]}
+        - {id: golden_zone, type: tier, metric: FIB_RETRACE_PCT, pts: 40, tiers: [{min: 50.0, pts: 40}, {min: 38.2, pts: 30}, {min: 23.6, pts: 12}]}
         - {id: reclaim_618, type: fresh_cross, metric: CLOSE_MINUS_FIB_618, level: 0.0, direction: up, within: 4, pts: 35}
         - {id: holding, type: holding_credit, metric: CLOSE_MINUS_FIB_618, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 25}
       vetoes: []
       exit: {metric: CLOSE, op: "<", value: FIB_786}
     bearish:
       rules:
-        - {id: golden_zone, type: tier, metric: FIB_RETRACE_PCT, pts: 40, tiers: [{min: 0.5, pts: 40}, {min: 0.382, pts: 30}, {min: 0.236, pts: 12}]}
+        - {id: golden_zone, type: tier, metric: FIB_RETRACE_PCT, pts: 40, tiers: [{min: 50.0, pts: 40}, {min: 38.2, pts: 30}, {min: 23.6, pts: 12}]}
         - {id: reject_618, type: fresh_cross, metric: CLOSE_MINUS_FIB_618, level: 0.0, direction: down, within: 4, pts: 35}
         - {id: holding, type: holding_credit, metric: CLOSE_MINUS_FIB_618, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 25}
       vetoes: []
@@ -214,4 +214,3 @@ indicators:
         - {id: holding, type: holding_credit, metric: CLOSE_MINUS_GAP_MID, level: 0.0, after_cross_bars: 8, must_advance: true, pts: 30}
       vetoes: []
       exit: {metric: CLOSE, op: ">", value: GAP_MID}
-      exit: {metric: CLOSE, op: ">=", value: MAX_PAIN}

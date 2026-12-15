@@ -60,7 +60,7 @@ What works now:
 Known limits:
 - Gap-through fills can lose more than 2% of equity (for example, a 2-ATR gap costs 4%).
 - Options-feed metrics (VIX, straddle, PCR, basis, ADR, OI) are still null, so those flags never fire.
-- Not implemented: `rel_to` veto key (ignored). `Trade t-stat` is per trade (mu/sigma * sqrt(n)); it is not an annualised Sharpe ratio.
+- Veto thresholds support relative values through `rel_to`. `Trade t-stat` is per trade (mu/sigma * sqrt(n)); it is not an annualised Sharpe ratio.
 
 ## Tests
 `python -m pytest -q tests`.
@@ -73,11 +73,13 @@ group partial (50%, once per trade), group structural exit, and 15:15 square-off
 Tier 2 (5-group ensemble): `BacktestConfig(mode="tier2")` adds the runner trail at 0.75 ATR after a
 partial, a fractal trail (tighter of Chandelier and fractal, 0.2 ATR buffer), a 6-bar stagnation stop
 (exit if MFE < 0.5 ATR), and structural exits fed by ensemble flags (`x_full`, `x_partial` columns).
+The `partial_atr` threshold is the Tier 2 MFE-in-ATR trigger for partial booking; Tier 2 sweeps vary
+this threshold separately from the `trail_mult`.
 Both directions are evaluated bar-by-bar against one capital book; an open trade blocks the opposite side.
 
 Timing: signals on closed bar t execute at bar t+1 open. Stops and trails are intrabar
 from t+1 onward and use ATR(14) from bar t. Entries are never on an exit bar.
-Cooldown: after a stop-out at bar s, same-direction signals on s+1 and s+2 are blocked.
+Cooldown: after a stop-out, structural, stagnation, or max-hold exit at bar s, signals on s+1 and s+2 are blocked.
 
 Metric definitions:
 - Exit Breakdown (%): share of exit LEGS by reason. A partial is one leg, so it counts too.

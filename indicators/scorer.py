@@ -86,6 +86,8 @@ def _cross(m: pl.Expr, level: pl.Expr, up: bool) -> pl.Expr:
 def _flag(cond: dict) -> pl.Expr:
     m = _metric(cond["metric"])
     v = _value(cond["value"])
+    if "rel_to" in cond:
+        v = v * _metric(cond["rel_to"])
     op = cond["op"]
     return {"<": m < v, "<=": m <= v, ">": m > v, ">=": m >= v}[op].fill_null(False)
 

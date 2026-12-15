@@ -25,7 +25,7 @@ indicators:
     bullish:
       gate: {metric: CLOSE_MINUS_MB, op: ">", value: 0.0}
       rules:
-        - {id: squeeze_state, type: tier, metric: BW_PERCENTILE_20, pts: 35, tiers: [{max: 0.10, pts: 35}, {max: 0.25, pts: 18}]}
+        - {id: squeeze_state, type: tier, metric: BW_PERCENTILE_20, pts: 35, tiers: [{max: 10.0, pts: 35}, {max: 25.0, pts: 18}]}
         - {id: squeeze_release, type: fresh_cross, metric: BW_MINUS_SMA10, level: 0.0, direction: up, within: 4, pts: 35}
         - {id: bw_rising, type: monotonic, metric: BANDWIDTH, bars: 3, pts: 30}
       vetoes: [{metric: BANDWIDTH, op: ">", value: 1.25, name: blow_off_bw, rel_to: BW_HIGH_20}]
@@ -33,7 +33,7 @@ indicators:
     bearish:
       gate: {metric: CLOSE_MINUS_MB, op: "<", value: 0.0}
       rules:
-        - {id: squeeze_state, type: tier, metric: BW_PERCENTILE_20, pts: 35, tiers: [{max: 0.10, pts: 35}, {max: 0.25, pts: 18}]}
+        - {id: squeeze_state, type: tier, metric: BW_PERCENTILE_20, pts: 35, tiers: [{max: 10.0, pts: 35}, {max: 25.0, pts: 18}]}
         - {id: squeeze_release, type: fresh_cross, metric: BW_MINUS_SMA10, level: 0.0, direction: up, within: 4, pts: 35}
         - {id: bw_rising, type: monotonic, metric: BANDWIDTH, bars: 3, pts: 30}
       vetoes: [{metric: BANDWIDTH, op: ">", value: 1.25, name: blow_off_bw, rel_to: BW_HIGH_20}]

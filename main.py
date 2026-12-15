@@ -39,6 +39,8 @@ def required_metrics(block: dict) -> set[str]:
                 names.add(r[k])
     for v in block.get("vetoes", []):
         names.add(v["metric"])
+        if isinstance(v.get("rel_to"), str):
+            names.add(v["rel_to"])
     if block.get("gate"):
         names.add(block["gate"]["metric"])
     for sect in ("exit", "partial", "tighten"):

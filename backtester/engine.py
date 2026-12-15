@@ -168,16 +168,17 @@ def _run_backtest(
     fs = {s: side_values("fractal_stop", s, None) for s in signal_cols}
     times = [t.time() for t in ts]
     sq = [t >= cfg.square_off for t in times]
-    late = [t >= cfg.no_entry_from for t in times]
     def entry_allowed(k: int) -> bool:
         t = times[k]
+        if t >= cfg.no_entry_from:
+            return False
         if cfg.entry_window == "no_opening":
-            return t >= time(9, 30) and t < time(15, 0)
+            return t >= time(9, 30)
         if cfg.entry_window == "prime":
             return time(9, 30) <= t < time(14, 30)
         if cfg.entry_window == "no_midday":
             return (time(9, 30) <= t < time(11, 45)) or (time(13, 0) <= t < time(14, 30))
-        return t >= time(9, 15) and t < time(15, 0)
+        return t >= time(9, 15)
     win = max(1, cfg.mfe_window_minutes // cfg.bar_minutes)
     tier2 = cfg.mode == "tier2"
 
@@ -295,6 +296,7 @@ def _run_backtest(
                 if reason:
                     leg(pos, o[k] - sign * slip, ts[k], reason, pos.remaining)
                     pos, closed = None, True
+                    cool = k + cfg.cooldown_bars
                 elif (xp[pos.side][t] or (tier2 and pos.mfe >= cfg.partial_atr * pos.atr)) and not pos.partial_done and cfg.partial_pct > 0:
                     pos.partial_done = True
                     if pos.qty < 2:

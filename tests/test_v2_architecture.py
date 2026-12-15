@@ -153,7 +153,7 @@ def test_sffs_selects_fit_derived_gate_on_validation():
     assert all(sum(weights.values()) == 1.0 for _, weights, _, _ in evaluated)
 
 
-def test_shared_ensemble_uses_frozen_gates_without_spread_filter():
+def test_shared_ensemble_uses_frozen_gates_and_directional_spread_filter():
     start = datetime(2024, 1, 1, 9, 15)
     df = pl.DataFrame({
         "ts": [start + timedelta(minutes=15 * i) for i in range(4)],
@@ -169,6 +169,13 @@ def test_shared_ensemble_uses_frozen_gates_without_spread_filter():
     result = tier2_run_shared(
         df, Winners(), {},
         BacktestConfig(sizing="fixed_lot", lot_size=1, slippage_pts=0),
+    )
+    assert not result.trades
+
+    result = tier2_run_shared(
+        df, Winners(), {},
+        BacktestConfig(sizing="fixed_lot", lot_size=1, slippage_pts=0),
+        spread_filter=0.0,
     )
     assert len(result.trades) == 1
     assert result.trades[0].side == "bullish"

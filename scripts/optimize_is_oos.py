@@ -59,6 +59,7 @@ def load_frames_and_winners():
 
 
 def sweep_side(df, rules, winners, side):
+    """Sweep entry windows and stops; partial_atr is the engine's MFE-in-ATR trigger."""
     is_df = df.filter((pl.col("ts") >= IS_START) & (pl.col("ts") < OOS_START))
     oos_df = df.filter((pl.col("ts") >= OOS_START))
     comp_is, _ = add_composite(is_df, winners, rules)
@@ -69,24 +70,24 @@ def sweep_side(df, rules, winners, side):
 
     best = None
     for window_name, window in ENTRY_WINDOWS.items():
-        for initial_stop, partial_atr, trail in product([1.25, 1.5, 2.0],
-                                                         [1.0, 1.5, 2.0],
-                                                         [0.5, 0.75, 1.0]):
+        for initial_stop, partial_atr, trail_mult in product([1.25, 1.5, 2.0],
+                                                              [1.0, 1.5, 2.0],
+                                                              [0.5, 0.75, 1.0]):
             cfg = BacktestConfig(
                 mode="tier2",
                 bar_minutes=15,
                 entry_window=window,
                 initial_stop_atr=initial_stop,
                 partial_atr=partial_atr,
-                trail_mult=trail,
-                runner_mult=trail,
+                trail_mult=trail_mult,
+                runner_mult=trail_mult,
             )
             res = tier2_run(comp_is, side, winners, rules, cfg)
             row = metric_row(res, cfg)
             if row["Trades"] < 40:
                 continue
             rank = (row["Profit Factor"], row["Expectancy pts"])
-            candidate = (rank, window_name, initial_stop, partial_atr, trail, row)
+            candidate = (rank, window_name, initial_stop, partial_atr, trail_mult, row)
             if best is None or rank > best[0]:
                 best = candidate
 
@@ -99,21 +100,21 @@ def sweep_side(df, rules, winners, side):
             "baseline_cfg": baseline_cfg,
         }, baseline_is, comp_oos
 
-    _, window_name, initial_stop, partial_atr, trail, is_row = best
+    _, window_name, initial_stop, partial_atr, trail_mult, is_row = best
     optimized_cfg = BacktestConfig(
         mode="tier2",
         bar_minutes=15,
         entry_window=ENTRY_WINDOWS[window_name],
         initial_stop_atr=initial_stop,
         partial_atr=partial_atr,
-        trail_mult=trail,
-        runner_mult=trail,
+        trail_mult=trail_mult,
+        runner_mult=trail_mult,
     )
     return {
         "window": window_name,
         "initial_stop_atr": initial_stop,
         "partial_atr": partial_atr,
-        "trail_atr": trail,
+        "trail_mult": trail_mult,
         "is": is_row,
         "is_res": tier2_run(comp_is, side, winners, rules, optimized_cfg),
         "oos_res": tier2_run(comp_oos, side, winners, rules, optimized_cfg),
@@ -146,7 +147,7 @@ def print_table(side, result):
         return
     print(f"\n{label} selected IS parameters:")
     print(f"  entry_window={result['window']}, initial_stop_atr={result['initial_stop_atr']}, "
-          f"partial_atr={result['partial_atr']}, trail_atr={result['trail_atr']}")
+          f"partial_atr={result['partial_atr']}, trail_mult={result['trail_mult']}")
 
     baseline_is = metric_row(result["baseline_is"], result["baseline_cfg"])
     baseline_oos = metric_row(result["baseline_oos"], result["baseline_cfg"])

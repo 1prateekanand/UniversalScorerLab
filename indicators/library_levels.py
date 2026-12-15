@@ -23,7 +23,7 @@ def _prior_session_levels(df: pl.DataFrame) -> pl.DataFrame:
     )
     daily = daily.with_columns(
         pl.col("session").cast(pl.Date).dt.week().alias("wk"),
-        pl.col("session").cast(pl.Date).dt.year().alias("yr"),
+        pl.col("session").cast(pl.Date).dt.iso_year().alias("yr"),
     )
     # prior-session values (shift by one completed session)
     daily = daily.with_columns(
